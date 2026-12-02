@@ -15,9 +15,7 @@ name: Deploy to AWS
 # "production" environment; its "Deployment branches" rule decides which branches may deploy.
 on:
   push:
-    # TODO: remove feature/aws-deployment after the first test deployment succeeds.
-    # (workflow_dispatch works only once this file is on the default branch.)
-    branches: [main, feature/aws-deployment]
+    branches: [main]
     paths:
       - "Backend/**"
       - "Vision/**"

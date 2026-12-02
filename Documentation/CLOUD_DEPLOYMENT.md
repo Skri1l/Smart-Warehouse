@@ -4,8 +4,8 @@ The hosted Smart Warehouse stack ([ADR-0011](adr/0011-hosted-server-deployment.m
 
 | | |
 |---|---|
-| Public URL | _https://&lt;elastic-ip-with-dashes&gt;.sslip.io_ (the stack output `AppUrl`; filled in after deployment) |
-| API docs (Swagger UI) | `<AppUrl>/docs` |
+| Public URL (`AppUrl`) | <https://63-189-101-205.sslip.io/> (Elastic IP `63.189.101.205`) |
+| API docs (Swagger UI) | <https://63-189-101-205.sslip.io/docs>: sign in with `POST /auth/register` → `POST /auth/login` → *Authorize* |
 | Region | `eu-central-1` (Frankfurt) |
 | Infrastructure as code | [`deploy/aws/smart-warehouse.yml`](../deploy/aws/smart-warehouse.yml) (CloudFormation, one stack) |
 | Runtime | [`deploy/docker-compose.prod.yml`](../deploy/docker-compose.prod.yml), [`deploy/Caddyfile`](../deploy/Caddyfile) |
@@ -169,3 +169,4 @@ To save credits outside the review window, stop the EC2 instance and the RDS dat
 - One instance, no load balancer or autoscaling: diploma-scale load and one company ([ADR-0011](adr/0011-hosted-server-deployment.md)).
 - If the instance is down, shelves keep photos in their outbox ([ADR-0009](adr/0009-device-transport-http-with-outbox.md)) and upload them later.
 - `POST /auth/register` is open, so anyone can create an account on the public URL. Restricting it is tracked separately.
+- The web UI's sign-in form does not work against the deployed backend yet. The UI expects cookie sessions and `GET /auth/me`, but the backend issues JWT bearer tokens. Until the two are aligned, use the API through Swagger UI.
