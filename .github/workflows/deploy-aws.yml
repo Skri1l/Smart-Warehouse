@@ -73,7 +73,7 @@ jobs:
             context: .
             file: deploy/web/Dockerfile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Free disk space for the vision image (~5 GB)
         if: matrix.image == 'smart-warehouse-vision'
@@ -93,7 +93,7 @@ jobs:
             || echo "could not decode the token claims"
 
       - name: AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -129,7 +129,7 @@ jobs:
       url: ${{ steps.deploy.outputs.url }}
     steps:
       - name: AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
