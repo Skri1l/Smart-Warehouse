@@ -118,7 +118,7 @@ Takes about 30 minutes, mostly waiting for RDS and the first image build. You ne
    - `AWS_REGION` = `Region`
    - `AWS_DEPLOY_ROLE_ARN` = `DeployRoleArn`
    - `AWS_INSTANCE_ID` = `InstanceId`
-3. **Create the GitHub environment.** *Settings → Environments → New environment* `production`. Optionally restrict it to the `main` branch.
+3. **Create the GitHub environment.** *Settings → Environments → New environment* `production`. Under *Deployment branches and tags*, choose *Selected branches and tags* and add `main`. The AWS role trusts only jobs in this environment, so this rule decides which branches can deploy. To test a deployment from a feature branch, add that branch temporarily.
 4. **Deploy.** *Actions → Deploy to AWS → Run workflow* on `main`, or merge to `main`. The first run takes about 20–25 minutes because of the vision image. Later runs reuse the ECR layer cache.
 5. **Open the URL.** The `production` environment and the stack output `AppUrl` show `https://<ip-with-dashes>.sslip.io`. The certificate is issued on the first request, which takes a few seconds.
 6. **Create the first user.** Open `<AppUrl>/docs`, call `POST /auth/register`, then `POST /auth/login`, press *Authorize* and paste the `accessToken`. Shelves are pointed at `<AppUrl>/api/v1` with their device key ([Device/USER_GUIDE.md](../Device/USER_GUIDE.md)).

@@ -430,12 +430,12 @@ Resources:
                 - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
             Action: sts:AssumeRoleWithWebIdentity
             Condition:
+              # Only jobs that run in the GitHub environment "production" may assume the role.
+              # Which branches may use that environment is set in the environment's
+              # "Deployment branches" rule (main, plus a test branch while testing).
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              StringLike:
-                token.actions.githubusercontent.com:sub:
-                  - !Sub repo:${GitHubRepository}:ref:refs/heads/main
-                  - !Sub repo:${GitHubRepository}:environment:production
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:production
       Policies:
         - PolicyName: smart-warehouse-deploy
           PolicyDocument:

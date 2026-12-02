@@ -11,10 +11,13 @@ name: Deploy to AWS
 # deploy/aws/smart-warehouse.yml. No AWS keys are stored in GitHub. Repository variables
 # (Settings -> Secrets and variables -> Actions -> Variables), all from the stack outputs:
 #   AWS_REGION, AWS_DEPLOY_ROLE_ARN, AWS_INSTANCE_ID
-# Without AWS_DEPLOY_ROLE_ARN only the test stage runs.
+# Without AWS_DEPLOY_ROLE_ARN only the test stage runs. The IAM role trusts only jobs in the
+# "production" environment; its "Deployment branches" rule decides which branches may deploy.
 on:
   push:
-    branches: [main]
+    # TODO: remove feature/aws-deployment after the first test deployment succeeds.
+    # (workflow_dispatch works only once this file is on the default branch.)
+    branches: [main, feature/aws-deployment]
     paths:
       - "Backend/**"
       - "Vision/**"
@@ -47,6 +50,8 @@ jobs:
     if: vars.AWS_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # The AWS role trusts only the "production" environment, so pushing images needs it too.
+    environment: production
     permissions:
       contents: read
       id-token: write
