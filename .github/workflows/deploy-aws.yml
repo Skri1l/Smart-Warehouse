@@ -24,6 +24,10 @@ on:
       - "Frontend/**"
       - "deploy/**"
       - ".github/workflows/deploy-aws.yml"
+      # The test stage reuses these workflows.
+      - ".github/workflows/backend-ci.yml"
+      - ".github/workflows/frontend-ci.yml"
+      - ".github/workflows/vision-ci.yml"
   workflow_dispatch:
 
 permissions:
