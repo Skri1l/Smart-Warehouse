@@ -1,6 +1,7 @@
 package com.skr1l.backend.product.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 
 public record ProductRequestDto(
 
@@ -8,5 +9,7 @@ public record ProductRequestDto(
 
         @NotBlank String name,
 
-        String description) {
+        String description,
+
+        @Positive Integer shelfLifeDays) {
 }

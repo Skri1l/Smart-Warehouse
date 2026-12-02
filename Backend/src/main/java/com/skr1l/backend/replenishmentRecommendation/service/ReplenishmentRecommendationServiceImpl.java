@@ -197,6 +197,7 @@ public class ReplenishmentRecommendationServiceImpl implements ReplenishmentReco
                 recommendation.getRequiredBy(),
                 recommendation.getReason(),
                 recommendation.getStatus(),
-                recommendation.getCreatedAt());
+                recommendation.getCreatedAt(),
+                recommendation.getOrderDate());
     }
 }

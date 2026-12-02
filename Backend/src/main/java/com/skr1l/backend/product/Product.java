@@ -28,4 +28,11 @@ public class Product {
     private String sku;
 
     private String description;
+
+    /**
+     * How many days a newly received batch stays usable (the arrival day counts as day one).
+     * {@code null} means the product does not expire.
+     */
+    @Column(name = "shelf_life_days")
+    private Integer shelfLifeDays;
 }

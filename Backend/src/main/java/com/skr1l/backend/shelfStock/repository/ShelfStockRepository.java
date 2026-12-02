@@ -8,7 +8,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import com.skr1l.backend.shelfStock.enums.StockStatus;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -34,4 +36,12 @@ public interface ShelfStockRepository extends JpaRepository<ShelfStock, Long> {
     GROUP BY p.sku
     """, nativeQuery = true)
   List<ProductStockSummary> findStockTotalsBySkus(@Param("skus") List<String> skus);
+
+  /** Stock batches the planner can still use: in stock and not marked expired. */
+  @Query("""
+    SELECT s FROM ShelfStock s JOIN FETCH s.product p
+    WHERE p.sku IN :skus AND s.quantity > 0 AND s.status = :status
+    """)
+  List<ShelfStock> findPlanningBatches(@Param("skus") Collection<String> skus,
+                                       @Param("status") StockStatus status);
 }

@@ -37,6 +37,7 @@ public class ProductServiceImpl implements ProductService {
         product.setSku(dto.sku());
         product.setName(dto.name());
         product.setDescription(dto.description());
+        product.setShelfLifeDays(dto.shelfLifeDays());
 
         productRepository.save(product);
 
@@ -104,6 +105,7 @@ public class ProductServiceImpl implements ProductService {
         product.setSku(dto.sku());
         product.setName(dto.name());
         product.setDescription(dto.description());
+        product.setShelfLifeDays(dto.shelfLifeDays());
 
         return toResponseDTO(product);
     }
@@ -134,6 +136,7 @@ public class ProductServiceImpl implements ProductService {
                 product.getId(),
                 product.getSku(),
                 product.getName(),
-                product.getDescription());
+                product.getDescription(),
+                product.getShelfLifeDays());
     }
 }

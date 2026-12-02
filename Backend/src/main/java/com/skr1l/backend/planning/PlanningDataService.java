@@ -42,15 +42,10 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * Data exchange with the Planning service: gives it stock batches and sales history,
- * and stores the replenishment recommendations it calculates.
- */
 @Service
 @RequiredArgsConstructor
 public class PlanningDataService {
 
-  /** Moving goods between shelves or writing off spoiled goods is not demand. */
   static final Set<StockMovementType> NOT_SALES = Set.of(
     StockMovementType.TRANSFER_OUT, StockMovementType.WRITE_OFF);
 
@@ -115,10 +110,6 @@ public class PlanningDataService {
     return new PlanningSnapshotDto(products, unknownSkus);
   }
 
-  /**
-   * Stores the result of a planning run. Recommendations a manager has already decided on
-   * (anything but NEW) are never changed; open ones are created, updated or removed.
-   */
   @Transactional
   public PlanningImportResultDto importRecommendations(PlanningRecommendationBatchDto batch) {
     log.info("importPlanningRecommendations");
@@ -193,7 +184,6 @@ public class PlanningDataService {
         updated++;
       }
 
-      // Older runs could have left duplicates for the same day; keep one.
       for (ReplenishmentRecommendation duplicate : sameDay.subList(1, sameDay.size())) {
         recommendationRepository.delete(duplicate);
         removed++;

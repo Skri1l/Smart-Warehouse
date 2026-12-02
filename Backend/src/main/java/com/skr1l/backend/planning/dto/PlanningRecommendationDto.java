@@ -6,7 +6,6 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 
-/** One purchase the Planning service recommends. */
 public record PlanningRecommendationDto(
   @NotBlank String sku,
   @Positive int quantity,

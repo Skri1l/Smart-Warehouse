@@ -40,7 +40,7 @@ class ProductServiceTest {
         product.setDescription("Coca-Cola 0.5L");
 
         dto = new ProductRequestDto(
-                "COLA-001", "Coca-Cola", "Coca-Cola 0.5L");
+                "COLA-001", "Coca-Cola", "Coca-Cola 0.5L", 180);
     }
 
     @Test
@@ -167,7 +167,7 @@ class ProductServiceTest {
     void updateProductShouldUpdateProduct() {
         // Arrange
         ProductRequestDto updateDto = new ProductRequestDto(
-                        "COLA-002", "Coca-Cola Zero", "Zero sugar");
+                        "COLA-002", "Coca-Cola Zero", "Zero sugar", 180);
 
         when(productRepository.findById(10L))
                 .thenReturn(Optional.of(product));
@@ -191,7 +191,7 @@ class ProductServiceTest {
     void updateProductShouldThrowExceptionWhenSkuExists() {
         // Arrange
         ProductRequestDto updateDto = new ProductRequestDto(
-                "PEPSI-001", "Coca-Cola", "Description");
+                "PEPSI-001", "Coca-Cola", "Description", null);
 
         when(productRepository.findById(10L))
                 .thenReturn(Optional.of(product));
