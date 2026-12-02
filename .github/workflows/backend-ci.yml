@@ -1,6 +1,8 @@
 name: Backend CI
 
 on:
+  # Also the test stage of "Deploy to AWS" (deploy-aws.yml).
+  workflow_call:
   pull_request:
     paths:
       - "Backend/**"
@@ -16,7 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: backend-ci-${{ github.ref }}
+  # github.workflow keeps runs called from deploy-aws.yml apart from push runs.
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -55,6 +58,26 @@ jobs:
 
       - name: Verify backend
         run: ./mvnw -B verify
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          csv=target/site/jacoco/jacoco.csv
+          [ -f "$csv" ] || exit 0
+          awk -F, 'NR > 1 { missed += $8; covered += $9 }
+            END { printf "### Backend tests\n\nLine coverage: **%.1f%%** (%d of %d lines, JaCoCo gate 80%%)\n",
+                  100 * covered / (missed + covered), covered, missed + covered }' "$csv" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            Backend/target/surefire-reports
+            Backend/target/site/jacoco
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload JaCoCo coverage report
         if: success()

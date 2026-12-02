@@ -1,6 +1,13 @@
 name: Vision CI
 
 on:
+  # Also the test stage of "Deploy to AWS" (deploy-aws.yml).
+  workflow_call:
+    inputs:
+      unit-only:
+        description: Skip the 40-minute accuracy job.
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "Vision/**"
@@ -14,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vision-ci-${{ github.ref }}
+  group: vision-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,6 +53,7 @@ jobs:
         run: pytest -m "not slow"
 
   accuracy:
+    if: ${{ !inputs.unit-only }}
     # Runs the real YOLO-World model on the 25 labelled photos (ADR-0010).
     runs-on: ubuntu-latest
     timeout-minutes: 40
