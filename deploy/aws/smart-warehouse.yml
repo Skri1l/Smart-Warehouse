@@ -35,7 +35,7 @@ Parameters:
   AcmeEmail:
     Type: String
     Default: ""
-    Description: Optional e-mail for Let's Encrypt certificate notices.
+    Description: Reserved, currently not used (Caddy registers with Let's Encrypt without an e-mail).
   BudgetEmail:
     Type: String
     Default: ""

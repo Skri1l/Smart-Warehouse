@@ -105,7 +105,7 @@ Takes about 30 minutes, mostly waiting for RDS and the first image build. You ne
 
 1. **Create the stack.**
    - Console: *CloudFormation → Create stack → With new resources → Upload a template file* → [`deploy/aws/smart-warehouse.yml`](../deploy/aws/smart-warehouse.yml). Stack name `smart-warehouse`, region **eu-central-1**.
-   - Parameters: keep the defaults. Optionally set `BudgetEmail` and `AcmeEmail`. If the account already has a GitHub OIDC provider, set `CreateGitHubOidcProvider=false`.
+   - Parameters: keep the defaults. Optionally set `BudgetEmail`. If the account already has a GitHub OIDC provider, set `CreateGitHubOidcProvider=false`.
    - Tick *I acknowledge that AWS CloudFormation might create IAM resources with custom names* → *Submit*.
    - CLI alternative:
      ```bash

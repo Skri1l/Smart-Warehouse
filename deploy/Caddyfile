@@ -6,11 +6,7 @@
 #
 # APP_DOMAIN is set by deploy/scripts/deploy.sh (default: <public-ip-with-dashes>.sslip.io).
 # Caddy obtains and renews the Let's Encrypt certificate itself and redirects HTTP to HTTPS.
-
-{
-	# Certificate notices go to the address below only if it is set; empty is fine.
-	email {$ACME_EMAIL:}
-}
+# No ACME account e-mail is configured: it is optional, and an empty `email` is a syntax error.
 
 {$APP_DOMAIN:localhost} {
 	encode zstd gzip
