@@ -39,3 +39,4 @@ Any decision that would be expensive to reverse or that a new team member would 
 | [0010](0010-labelled-test-images-shared-by-emulator-and-ml.md) | One labelled test-image set, shared by the emulator and the ML tests | Proposed |
 | [0011](0011-hosted-server-deployment.md) | Host all server-side components on a server we operate | Accepted |
 | [0012](0012-browser-ui-javascript.md) | Replace the desktop client with a responsive browser UI in JavaScript | Accepted |
+| [0013](0013-aws-as-hosting-provider.md) | Run the hosted stack on AWS with managed database, registry and secrets | Accepted |

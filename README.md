@@ -4,6 +4,13 @@ Smart Warehouse is an intelligent warehouse management system that combines shel
 
 For the full product specification (goals, scope, domain model, business flows) see [Documentation/PROJECT_DOCUMENTATION.md](Documentation/PROJECT_DOCUMENTATION.md) and the delivery plan in [Documentation/MILESTONES.md](Documentation/MILESTONES.md). [Documentation/README.md](Documentation/README.md) is the full documentation index.
 
+## For reviewers: diploma stage 4
+
+| Criterion | Document with the "claimed → where → how to verify" table |
+|---|---|
+| CI/CD | [Documentation/CI_CD.md](Documentation/CI_CD.md) |
+| Cloud (AWS) | [Documentation/CLOUD_DEPLOYMENT.md](Documentation/CLOUD_DEPLOYMENT.md), infrastructure in [deploy/](deploy/README.md) |
+
 ## For reviewers: diploma stage 3
 
 **Live:** [demo app](https://skri1l.github.io/Smart-Warehouse/app/) (backend mocked in the browser; sign in as `worker`, `manager` or `admin`, password = the same word) · [API reference](https://skri1l.github.io/Smart-Warehouse/api/). **Run locally:** `cd Frontend && npm ci && npm run dev` → http://localhost:5173 (details in [Getting started](#getting-started)).
