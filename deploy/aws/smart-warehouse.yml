@@ -433,9 +433,18 @@ Resources:
               # Only jobs that run in the GitHub environment "production" may assume the role.
               # Which branches may use that environment is set in the environment's
               # "Deployment branches" rule (main, plus a test branch while testing).
+              # GitHub sends "sub" either as repo:owner/name:... or, for newer repositories, with
+              # immutable numeric IDs: repo:owner@<id>/name@<id>:... ("@" is not allowed in
+              # GitHub names, so "owner@*" cannot match a different owner). Both are accepted.
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:production
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepository}:environment:production
+                  - !Sub
+                    - repo:${Owner}@*/${Name}@*:environment:production
+                    - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                      Name: !Select [1, !Split ["/", !Ref GitHubRepository]]
       Policies:
         - PolicyName: smart-warehouse-deploy
           PolicyDocument:
