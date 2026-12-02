@@ -42,7 +42,8 @@ class ProductControllerTest {
                         10L,
                         "COLA-001",
                         "Coca-Cola",
-                        "Coca-Cola 0.5L"
+                        "Coca-Cola 0.5L",
+                        180
                 ));
 
         mockMvc.perform(get("/products/10"))
@@ -59,7 +60,8 @@ class ProductControllerTest {
                         10L,
                         "COLA-001",
                         "Coca-Cola",
-                        "Coca-Cola 0.5L"
+                        "Coca-Cola 0.5L",
+                        180
                 ));
 
         mockMvc.perform(
@@ -77,7 +79,8 @@ class ProductControllerTest {
                                 10L,
                                 "COLA-001",
                                 "Coca-Cola",
-                                "Description"
+                                "Description",
+                        180
                         )
                 ));
 
@@ -97,7 +100,8 @@ class ProductControllerTest {
                                 10L,
                                 "COLA-001",
                                 "Coca-Cola",
-                                "Description"
+                                "Description",
+                        180
                         )
                 ));
 
@@ -137,7 +141,8 @@ class ProductControllerTest {
                         10L,
                         "COLA-002",
                         "Coca-Cola Zero",
-                        "Zero sugar"
+                        "Zero sugar",
+                        180
                 ));
 
         String json = """

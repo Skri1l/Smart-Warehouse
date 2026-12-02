@@ -11,5 +11,6 @@ public record ReplenishmentRecommendationResponseDto(
         LocalDate requiredBy,
         String reason,
         RecommendationStatus status,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        LocalDate orderDate) {
 }

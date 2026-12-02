@@ -935,3 +935,18 @@ databaseChangeLog:
             referencedColumnNames: id
             referencedTableName: image_events
 
+  - changeSet:
+      id: planning-ai-1
+      author: planning
+      comment: Planning writes the date the order must be placed; reasons explain the forecast and need more room.
+      changes:
+        - addColumn:
+            tableName: replenishment_recommendations
+            columns:
+              - column:
+                  name: order_date
+                  type: date
+        - modifyDataType:
+            tableName: replenishment_recommendations
+            columnName: reason
+            newDataType: VARCHAR(1000)

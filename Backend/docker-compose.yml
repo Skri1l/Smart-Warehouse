@@ -71,6 +71,26 @@ services:
 
     restart: unless-stopped
 
+  planning:
+    build:
+      context: ../Planning
+      dockerfile: Dockerfile
+    container_name: smart-warehouse-planning
+
+    environment:
+      BACKEND_BASE_URL: http://backend:8080
+      BACKEND_USERNAME: ${PLANNING_BACKEND_USERNAME:-planning}
+      BACKEND_PASSWORD: ${PLANNING_BACKEND_PASSWORD:-}
+      PLANNING_LEAD_TIME_DAYS: ${PLANNING_LEAD_TIME_DAYS:-1}
+
+    ports:
+      - "127.0.0.1:${PLANNING_PORT:-8081}:8081"
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   camera_images:
