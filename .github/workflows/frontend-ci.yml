@@ -1,6 +1,8 @@
 name: Frontend CI
 
 on:
+  # Also the test stage of "Deploy to AWS" (deploy-aws.yml).
+  workflow_call:
   pull_request:
     paths:
       - "Frontend/**"

@@ -1,0 +1,11 @@
+# The web image needs only the frontend sources and the Caddyfile.
+**
+!Frontend/package.json
+!Frontend/package-lock.json
+!Frontend/index.html
+!Frontend/vite.config.js
+!Frontend/public/**
+!Frontend/src/**
+!Frontend/.env*
+!deploy/Caddyfile
+Frontend/src/**/*.test.*

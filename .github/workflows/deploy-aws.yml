@@ -1,0 +1,197 @@
+name: Deploy to AWS
+
+# Continuous deployment of the hosted stack (ADR-0013, Documentation/CLOUD_DEPLOYMENT.md).
+#
+#   test    -> the same Backend / Frontend / Vision CI workflows as on pull requests
+#   build   -> three Docker images, pushed to Amazon ECR tagged with the commit SHA
+#   deploy  -> AWS Systems Manager runs deploy/scripts/deploy.sh <sha> on the EC2 instance
+#   smoke   -> HTTPS checks against the public URL
+#
+# AWS access uses GitHub OIDC: the job gets short-lived credentials for the IAM role created by
+# deploy/aws/smart-warehouse.yml. No AWS keys are stored in GitHub. Repository variables
+# (Settings -> Secrets and variables -> Actions -> Variables), all from the stack outputs:
+#   AWS_REGION, AWS_DEPLOY_ROLE_ARN, AWS_INSTANCE_ID
+# Without AWS_DEPLOY_ROLE_ARN only the test stage runs. The IAM role trusts only jobs in the
+# "production" environment; its "Deployment branches" rule decides which branches may deploy.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Backend/**"
+      - "Vision/**"
+      - "Frontend/**"
+      - "deploy/**"
+      - ".github/workflows/deploy-aws.yml"
+      # The test stage reuses these workflows.
+      - ".github/workflows/backend-ci.yml"
+      - ".github/workflows/frontend-ci.yml"
+      - ".github/workflows/vision-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+jobs:
+  backend-tests:
+    uses: ./.github/workflows/backend-ci.yml
+
+  frontend-tests:
+    uses: ./.github/workflows/frontend-ci.yml
+
+  vision-tests:
+    uses: ./.github/workflows/vision-ci.yml
+    with:
+      unit-only: true
+
+  build:
+    needs: [backend-tests, frontend-tests, vision-tests]
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # The AWS role trusts only the "production" environment, so pushing images needs it too.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: smart-warehouse-backend
+            context: Backend
+            file: Backend/Dockerfile
+          - image: smart-warehouse-vision
+            context: Vision
+            file: Vision/Dockerfile
+          - image: smart-warehouse-web
+            context: .
+            file: deploy/web/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free disk space for the vision image (~5 GB)
+        if: matrix.image == 'smart-warehouse-vision'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Show OIDC claims the AWS role is matched against
+        # Prints only the claims, never the token itself.
+        run: |
+          curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | python3 -c 'import sys, json, base64
+          p = json.load(sys.stdin)["value"].split(".")[1]
+          c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+          print(json.dumps({k: c.get(k) for k in ("sub", "aud", "environment", "ref", "repository")}, indent=2))' \
+            || echo "could not decode the token claims"
+
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push ${{ matrix.image }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ matrix.image }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ matrix.image }}:latest
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ matrix.image }}:buildcache
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ matrix.image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: deploy
+        name: Run deploy.sh on the instance (AWS Systems Manager, no SSH)
+        env:
+          INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
+          SHA: ${{ github.sha }}
+        run: |
+          commands="$(jq -cn --arg sha "$SHA" '[
+            "set -eu",
+            "cd /opt/smart-warehouse/repo",
+            "git fetch --depth 1 origin \($sha)",
+            "git checkout --force \($sha)",
+            "bash deploy/scripts/deploy.sh \($sha)"
+          ]')"
+          id="$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy ${SHA::7}" \
+            --parameters "{\"commands\":$commands,\"executionTimeout\":[\"1500\"]}" \
+            --query Command.CommandId --output text)"
+          echo "SSM command $id"
+
+          status=Pending
+          for _ in $(seq 1 110); do
+            sleep 15
+            status="$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)"
+            echo "status: $status"
+            case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+          done
+
+          out="$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text)"
+          echo "::group::deploy.sh output"; echo "$out"; echo "::endgroup::"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query StandardErrorContent --output text >&2 || true
+
+          if [ "$status" != Success ]; then
+            echo "::error::Deployment finished with status $status"
+            exit 1
+          fi
+          url="$(echo "$out" | sed -n 's/^Deploying tag .* to \(https:\/\/[^ ]*\)$/\1/p' | head -1)"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test the public URL
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null "$URL/" && curl -fsS -o /dev/null "$URL/api/v1/v3/api-docs"; then
+              break
+            fi
+            sleep 10
+          done
+          curl -fsS -o /dev/null -w "web UI          %{http_code}\n" "$URL/"
+          curl -fsS -o /dev/null -w "OpenAPI         %{http_code}\n" "$URL/api/v1/v3/api-docs"
+          # Protected endpoint without a token must be rejected (authentication is on).
+          code="$(curl -s -o /dev/null -w "%{http_code}" "$URL/api/v1/products")"
+          echo "no token        $code"
+          test "$code" = 401
+          # Plain HTTP must redirect to HTTPS.
+          code="$(curl -s -o /dev/null -w "%{http_code}" "http://${URL#https://}/")"
+          echo "http redirect   $code"
+          test "$code" = 308
