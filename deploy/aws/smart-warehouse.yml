@@ -1,0 +1,520 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Smart Warehouse - hosted stack (ADR-0011, ADR-0013). One EC2 instance running the
+  Docker Compose stack (Caddy + web UI, backend, vision) behind an Elastic IP, Amazon RDS
+  PostgreSQL, S3 for backups, ECR for images, Secrets Manager for secrets, CloudWatch Logs,
+  and an IAM role that GitHub Actions assumes through OIDC to build and deploy.
+  Deleting the stack deletes every resource it created (empty the backup bucket first).
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    Default: Skri1l/Smart-Warehouse
+    Description: owner/name of the GitHub repository allowed to deploy (OIDC trust).
+  InstanceType:
+    Type: String
+    Default: c7i-flex.large
+    AllowedValues: [c7i-flex.large, m7i-flex.large, t3.large, t3.medium]
+    Description: >-
+      Vision (YOLO-World + CLIP) needs about 2.5 GB RAM, so 4 GB is the minimum.
+      c7i-flex.large (2 vCPU, 4 GB) is eligible for the AWS Free plan credits.
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues: [db.t4g.micro, db.t3.micro]
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Amazon Linux 2023 (IMDSv2-only by default), resolved at deploy time.
+  AppDomain:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional custom host name (its DNS A record must point to the Elastic IP).
+      Empty = <elastic-ip-with-dashes>.sslip.io, no domain purchase needed.
+  AcmeEmail:
+    Type: String
+    Default: ""
+    Description: Reserved, currently not used (Caddy registers with Let's Encrypt without an e-mail).
+  BudgetEmail:
+    Type: String
+    Default: ""
+    Description: Optional e-mail for a monthly cost budget alert (USD 20, alert at 80 %).
+  CreateGitHubOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set to false if the account already has the token.actions.githubusercontent.com provider.
+
+Conditions:
+  CreateOidc: !Equals [!Ref CreateGitHubOidcProvider, "true"]
+  HasBudgetEmail: !Not [!Equals [!Ref BudgetEmail, ""]]
+  HasCustomDomain: !Not [!Equals [!Ref AppDomain, ""]]
+
+Resources:
+  # ---------------------------------------------------------------- network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: smart-warehouse }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: smart-warehouse }]
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: smart-warehouse-public }]
+
+  # Database subnets have no route to the internet (no NAT gateway, no cost).
+  DbSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.11.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{ Key: Name, Value: smart-warehouse-db-a }]
+
+  DbSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.12.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{ Key: Name, Value: smart-warehouse-db-b }]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: smart-warehouse-public }]
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public entry point - HTTP (redirects to HTTPS) and HTTPS only. No SSH, admin access is via SSM Session Manager.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: "HTTP - ACME challenge and redirect to HTTPS" }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: "HTTPS - web UI, API and device uploads" }
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0, Description: "Outbound - ECR, Secrets Manager, Lets Encrypt, RDS" }
+      Tags: [{ Key: Name, Value: smart-warehouse-web }]
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL reachable only from the application instance.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref WebSecurityGroup
+          Description: PostgreSQL from the app instance only
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 127.0.0.1/32, Description: No outbound traffic }
+      Tags: [{ Key: Name, Value: smart-warehouse-db }]
+
+  # ---------------------------------------------------------------- secrets
+  DbPasswordSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: smart-warehouse/prod/db-password
+      Description: Master password of the RDS database (generated, never in git).
+      GenerateSecretString:
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  JwtSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: smart-warehouse/prod/jwt-secret
+      Description: JWT signing key. 64 alphanumeric characters = valid Base64 of 48 bytes (SecurityConfig needs >= 32).
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  # ---------------------------------------------------------------- database (managed)
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets of the Smart Warehouse database
+      SubnetIds: [!Ref DbSubnetA, !Ref DbSubnetB]
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete # no final snapshot: nothing billable is left after the review
+    UpdateReplacePolicy: Delete
+    Properties:
+      DBInstanceIdentifier: smart-warehouse-db
+      Engine: postgres
+      EngineVersion: "17.10"
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: smart_warehouse
+      MasterUsername: smart_warehouse
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DbPasswordSecret}}}"
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSecurityGroup]
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 1
+      DeletionProtection: false
+      AutoMinorVersionUpgrade: true
+      Tags: [{ Key: Name, Value: smart-warehouse }]
+
+  # ---------------------------------------------------------------- storage, images, logs
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub smart-warehouse-backups-${AWS::AccountId}-${AWS::Region}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-backups, Status: Enabled, ExpirationInDays: 14 }
+
+  BackendRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: smart-warehouse-backend
+      EmptyOnDelete: true
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[
+            {"rulePriority":1,"description":"drop untagged layers after 1 day",
+             "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"keep the 10 most recent images",
+             "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+             "action":{"type":"expire"}}]}
+
+  VisionRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: smart-warehouse-vision
+      EmptyOnDelete: true
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[
+            {"rulePriority":1,"description":"drop untagged layers after 1 day",
+             "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"keep the 10 most recent images",
+             "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+             "action":{"type":"expire"}}]}
+
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: smart-warehouse-web
+      EmptyOnDelete: true
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[
+            {"rulePriority":1,"description":"drop untagged layers after 1 day",
+             "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"keep the 10 most recent images",
+             "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+             "action":{"type":"expire"}}]}
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: /smart-warehouse/prod
+      RetentionInDays: 14
+
+  # ---------------------------------------------------------------- application instance
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore # Session Manager + Run Command, no SSH
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+      Policies:
+        - PolicyName: smart-warehouse-instance
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadOwnSecrets
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref DbPasswordSecret, !Ref JwtSecret]
+              - Sid: WriteBackups
+                Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:ListBucket]
+                Resource: [!GetAtt BackupBucket.Arn, !Sub "${BackupBucket.Arn}/*"]
+              - Sid: ContainerLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: [!GetAtt LogGroup.Arn, !Sub "${LogGroup.Arn}:*"]
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  AppInstance:
+    Type: AWS::EC2::Instance
+    DependsOn: DefaultRoute
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref WebSecurityGroup]
+      IamInstanceProfile: !Ref InstanceProfile
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+      Tags: [{ Key: Name, Value: smart-warehouse-app }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # First boot: Docker + Compose, swap, non-secret settings, deploy scripts, backup timer.
+          # The application itself is started by the "Deploy to AWS" GitHub workflow.
+          set -euxo pipefail
+
+          dnf install -y docker git
+          systemctl enable --now docker
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          curl -fsSL https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64 \
+            -o /usr/local/lib/docker/cli-plugins/docker-compose
+          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+          # 2 GB swap as a safety margin for the vision model on a 4 GB instance.
+          fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+          mkdir -p /opt/smart-warehouse
+          # Non-secret settings only. Secrets stay in Secrets Manager and are read at deploy time.
+          cat > /opt/smart-warehouse/instance.env <<'EOF'
+          AWS_REGION=${AWS::Region}
+          REGISTRY=${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com
+          DB_HOST=${Database.Endpoint.Address}
+          DB_NAME=smart_warehouse
+          DB_USER=smart_warehouse
+          DB_PASSWORD_SECRET_ARN=${DbPasswordSecret}
+          JWT_SECRET_ARN=${JwtSecret}
+          BACKUP_BUCKET=${BackupBucket}
+          LOG_GROUP=${LogGroup}
+          APP_DOMAIN=${AppDomain}
+          ACME_EMAIL=${AcmeEmail}
+          EOF
+          sed -i 's/^ *//' /opt/smart-warehouse/instance.env
+          chmod 600 /opt/smart-warehouse/instance.env
+
+          # Only deploy/ is checked out; the workflow moves it to the deployed commit.
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/${GitHubRepository}.git /opt/smart-warehouse/repo
+          git -C /opt/smart-warehouse/repo sparse-checkout set deploy
+
+          cat > /etc/systemd/system/smart-warehouse-backup.service <<'EOF'
+          [Unit]
+          Description=Smart Warehouse backup to S3
+          After=docker.service
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/bash /opt/smart-warehouse/repo/deploy/scripts/backup.sh
+          EOF
+          cat > /etc/systemd/system/smart-warehouse-backup.timer <<'EOF'
+          [Unit]
+          Description=Nightly Smart Warehouse backup
+          [Timer]
+          OnCalendar=*-*-* 02:30:00 UTC
+          Persistent=true
+          [Install]
+          WantedBy=timers.target
+          EOF
+          sed -i 's/^ *//' /etc/systemd/system/smart-warehouse-backup.*
+          systemctl daemon-reload
+          systemctl enable --now smart-warehouse-backup.timer
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref AppInstance
+      Tags: [{ Key: Name, Value: smart-warehouse }]
+
+  # Restarts the instance on new hardware if the underlying host fails.
+  AutoRecoveryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Recover the Smart Warehouse instance when the AWS system status check fails
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_System
+      Dimensions: [{ Name: InstanceId, Value: !Ref AppInstance }]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions: [!Sub "arn:aws:automate:${AWS::Region}:ec2:recover"]
+
+  # ---------------------------------------------------------------- CI/CD access (GitHub OIDC)
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidc
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      ThumbprintList: [6938fd4d98bab03faadb97b34396831e3780aea1]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: smart-warehouse-github-deploy
+      Description: Assumed by GitHub Actions (OIDC, short-lived credentials) to push images and deploy.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !Ref GitHubOidcProvider
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              # Only jobs that run in the GitHub environment "production" may assume the role.
+              # Which branches may use that environment is set in the environment's
+              # "Deployment branches" rule (main, plus a test branch while testing).
+              # GitHub sends "sub" either as repo:owner/name:... or, for newer repositories, with
+              # immutable numeric IDs: repo:owner@<id>/name@<id>:... ("@" is not allowed in
+              # GitHub names, so "owner@*" cannot match a different owner). Both are accepted.
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepository}:environment:production
+                  - !Sub
+                    - repo:${Owner}@*/${Name}@*:environment:production
+                    - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                      Name: !Select [1, !Split ["/", !Ref GitHubRepository]]
+      Policies:
+        - PolicyName: smart-warehouse-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrLogin
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPush
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource:
+                  - !GetAtt BackendRepository.Arn
+                  - !GetAtt VisionRepository.Arn
+                  - !GetAtt WebRepository.Arn
+              - Sid: RunDeployOnInstance
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppInstance}
+                  - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
+              - Sid: ReadDeployResult
+                Effect: Allow
+                Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations]
+                Resource: "*"
+
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudgetEmail
+    Properties:
+      Budget:
+        BudgetName: smart-warehouse-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: 20, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+
+Outputs:
+  AppUrl:
+    Description: Public URL of the application
+    Value: !If
+      - HasCustomDomain
+      - !Sub https://${AppDomain}
+      - !Join ["", ["https://", !Join ["-", !Split [".", !Ref ElasticIp]], ".sslip.io"]]
+  PublicIp:
+    Value: !Ref ElasticIp
+  InstanceId:
+    Description: GitHub variable AWS_INSTANCE_ID
+    Value: !Ref AppInstance
+  DeployRoleArn:
+    Description: GitHub variable AWS_DEPLOY_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn
+  Region:
+    Description: GitHub variable AWS_REGION
+    Value: !Ref AWS::Region
+  EcrRegistry:
+    Value: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com
+  DatabaseEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  BackupBucketName:
+    Value: !Ref BackupBucket
+  LogGroupName:
+    Value: !Ref LogGroup

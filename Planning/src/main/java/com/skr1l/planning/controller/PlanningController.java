@@ -1,51 +1,60 @@
 package com.skr1l.planning.controller;
 
-import com.skr1l.planning.BackendStockClient;
-import com.skr1l.planning.ExcelOrderReader;
-import com.skr1l.planning.dto.BackendProductStockDto;
-import com.skr1l.planning.dto.ExcelOrderItemDto;
-import com.skr1l.planning.dto.PurchaseRecommendationDto;
+import com.skr1l.planning.dto.PlanningRunDto;
+import com.skr1l.planning.excel.ExcelOrderReader;
+import com.skr1l.planning.exception.InvalidOrderFileException;
 import com.skr1l.planning.service.PlanningService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import io.swagger.v3.oas.annotations.parameters.RequestBody;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Encoding;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
-@Tag(name = "Planning service", description = "planning orders managements API")
+@Tag(name = "Planning", description = "Demand forecast and replenishment planning")
 @RestController
 @RequestMapping("/planning")
-@RequiredArgsConstructor
 public class PlanningController {
 
   private final ExcelOrderReader reader;
+  private final PlanningService planningService;
 
-  private final PlanningService service;
+  public PlanningController(ExcelOrderReader reader, PlanningService planningService) {
+    this.reader = reader;
+    this.planningService = planningService;
+  }
 
-  private final BackendStockClient client;
-
+  @Operation(summary = "Plan purchases from an order file",
+    description = "Columns: order number, SKU, product name, quantity, date of need. Days without orders "
+      + "are filled with forecast sales (average of the same weekday over the last weeks). "
+      + "Recommendations are stored in the Backend unless dryRun is true.")
+  @ApiResponse(responseCode = "200", description = "Plan calculated")
+  @ApiResponse(responseCode = "400", description = "The order file is invalid; every problem is listed")
+  @ApiResponse(responseCode = "502", description = "The Backend is unavailable or refused the request")
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public List<PurchaseRecommendationDto> calculateRemains (@RequestPart("file") MultipartFile file)
-    throws IOException {
+  public ResponseEntity<PlanningRunDto> plan(
+    @RequestPart("file") MultipartFile file,
+    @Parameter(description = "Calculate only, do not store recommendations")
+    @RequestParam(defaultValue = "false") boolean dryRun) {
 
-    List<ExcelOrderItemDto> orders = reader.read(file);
+    if (file.isEmpty()) {
+      throw new InvalidOrderFileException(List.of("The file is empty"));
+    }
 
-    List<String> skus = orders.stream()
-      .map(ExcelOrderItemDto::productSKU)
-      .distinct()
-      .toList();
-
-    List<BackendProductStockDto> stocks = client.getStocks(skus);
-
-    return service.calculate(orders, stocks);
+    try (InputStream input = file.getInputStream()) {
+      return ResponseEntity.ok(planningService.run(reader.read(input), dryRun));
+    } catch (IOException exception) {
+      throw new InvalidOrderFileException(List.of("The file cannot be read"));
+    }
   }
 }

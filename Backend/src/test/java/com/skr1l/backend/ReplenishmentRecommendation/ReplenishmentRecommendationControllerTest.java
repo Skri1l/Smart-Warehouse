@@ -57,7 +57,8 @@ public class ReplenishmentRecommendationControllerTest {
       LocalDate.now().plusWeeks(1),
       "reason",
       RecommendationStatus.NEW,
-      LocalDateTime.now()
+      LocalDateTime.now(),
+      LocalDate.now().plusDays(6)
     );
   }
 
@@ -399,7 +400,8 @@ public class ReplenishmentRecommendationControllerTest {
         dto.requiredBy(),
         dto.reason(),
         RecommendationStatus.NEW,
-        responseDto.createdAt()
+        responseDto.createdAt(),
+        responseDto.orderDate()
       );
 
     when(replenishmentRecommendationService.updateRecommendation(10L, dto))

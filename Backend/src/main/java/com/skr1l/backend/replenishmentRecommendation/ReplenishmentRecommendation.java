@@ -40,7 +40,11 @@ public class ReplenishmentRecommendation {
     @Column(name = "required_by", nullable = false)
     private LocalDate requiredBy;
 
-    @Column(nullable = false)
+    /** Day the order has to be placed so the goods arrive by {@link #requiredBy}; set by Planning. */
+    @Column(name = "order_date")
+    private LocalDate orderDate;
+
+    @Column(nullable = false, length = 1000)
     private String reason;
 
     @Enumerated(EnumType.STRING)

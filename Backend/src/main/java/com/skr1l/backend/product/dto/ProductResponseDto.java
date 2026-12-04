@@ -4,5 +4,6 @@ public record ProductResponseDto(
         Long id,
         String sku,
         String name,
-        String description) {
+        String description,
+        Integer shelfLifeDays) {
 }
