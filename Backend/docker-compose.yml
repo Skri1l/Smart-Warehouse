@@ -22,6 +22,35 @@ services:
 
     restart: unless-stopped
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: smart-warehouse-keycloak
+    command: ["start-dev", "--import-realm"]
+
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KEYCLOAK_BACKEND_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-dev-backend-secret}
+      KEYCLOAK_PLANNING_CLIENT_SECRET: ${BACKEND_CLIENT_SECRET:-dev-planning-secret}
+
+    ports:
+      - "${KEYCLOAK_PORT:-8180}:8080"
+
+    volumes:
+      - ./keycloak/smart-warehouse-realm.json:/opt/keycloak/data/import/smart-warehouse-realm.json:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+    restart: unless-stopped
+
   vision:
     build:
       context: ../Vision
@@ -52,7 +81,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET}
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}/realms/smart-warehouse
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-dev-backend-secret}
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       VISION_BASE_URL: http://vision:8000
       VISION_IMAGE_DIRECTORY: /app/uploads/camera
@@ -68,6 +99,8 @@ services:
         condition: service_healthy
       vision:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
 
     restart: unless-stopped
 
@@ -79,8 +112,9 @@ services:
 
     environment:
       BACKEND_BASE_URL: http://backend:8080
-      BACKEND_USERNAME: ${PLANNING_BACKEND_USERNAME:-planning}
-      BACKEND_PASSWORD: ${PLANNING_BACKEND_PASSWORD:-}
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smart-warehouse/protocol/openid-connect/token
+      BACKEND_CLIENT_ID: smart-warehouse-planning
+      BACKEND_CLIENT_SECRET: ${BACKEND_CLIENT_SECRET:-dev-planning-secret}
       PLANNING_LEAD_TIME_DAYS: ${PLANNING_LEAD_TIME_DAYS:-1}
 
     ports:

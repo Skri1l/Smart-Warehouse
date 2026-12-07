@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Authentication", description = "Sign-in and self-registration")
+@Tag(name = "Authentication", description = "Sign-in and self-registration through the identity provider")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/auth")
@@ -30,6 +30,7 @@ public class AuthController {
   @ApiResponse(responseCode = "200", description = "Signed in")
   @ApiResponse(responseCode = "400", description = "Username or password is blank")
   @ApiResponse(responseCode = "401", description = "Wrong username or password, or the user is blocked")
+  @ApiResponse(responseCode = "503", description = "Identity provider is unavailable")
   @PostMapping("/login")
   public ResponseEntity<LoginResponseDto> login(
     @Valid @RequestBody LoginRequestDto credentials) {
@@ -42,10 +43,8 @@ public class AuthController {
   @ApiResponse(responseCode = "400", description = "Invalid request data")
   @ApiResponse(responseCode = "409", description = "E-mail or username is already taken")
   @PostMapping("/register")
-  public ResponseEntity<Long> register(@Valid @RequestBody UserRequestDTO credentials) {
+  public ResponseEntity<String> register(@Valid @RequestBody UserRequestDTO credentials) {
 
-    Long userId = authService.register(credentials);
-
-    return ResponseEntity.status(HttpStatus.CREATED).body(userId);
+    return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(credentials));
   }
 }

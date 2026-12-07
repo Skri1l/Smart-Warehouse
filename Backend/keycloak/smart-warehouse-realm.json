@@ -1,0 +1,135 @@
+{
+  "realm": "smart-warehouse",
+  "enabled": true,
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "sslRequired": "external",
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      {
+        "name": "ADMIN",
+        "description": "Warehouse administrator"
+      },
+      {
+        "name": "MANAGER",
+        "description": "Warehouse manager"
+      },
+      {
+        "name": "WORKER",
+        "description": "Warehouse worker"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-smart-warehouse",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "WORKER",
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "smart-warehouse-backend",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_BACKEND_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "smart-warehouse-planning",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_PLANNING_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-smart-warehouse-backend",
+      "enabled": true,
+      "serviceAccountClientId": "smart-warehouse-backend",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users"
+        ]
+      }
+    },
+    {
+      "username": "service-account-smart-warehouse-planning",
+      "enabled": true,
+      "serviceAccountClientId": "smart-warehouse-planning",
+      "realmRoles": [
+        "MANAGER"
+      ]
+    },
+    {
+      "username": "worker",
+      "email": "worker@smart-warehouse.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "worker",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "WORKER"
+      ],
+      "firstName": "Worker",
+      "lastName": "User"
+    },
+    {
+      "username": "manager",
+      "email": "manager@smart-warehouse.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "manager",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "MANAGER"
+      ],
+      "firstName": "Manager",
+      "lastName": "User"
+    },
+    {
+      "username": "admin",
+      "email": "admin@smart-warehouse.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN"
+      ],
+      "firstName": "Admin",
+      "lastName": "User"
+    }
+  ]
+}
