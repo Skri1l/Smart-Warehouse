@@ -304,9 +304,9 @@ Resources:
     Properties:
       Roles: [!Ref InstanceRole]
 
-  # Renamed from AppInstance on 2026-12-09: AWS removed the root volume of the old instance
-  # while the account was suspended. A new logical ID makes CloudFormation create a fresh
-  # instance and move the Elastic IP to it, so the public URL stays the same.
+  # Application host. If the instance is ever lost (for example, its root volume is removed),
+  # renaming this logical ID and updating the stack creates a fresh instance and moves the
+  # Elastic IP to it, so the public URL stays the same.
   AppHost:
     Type: AWS::EC2::Instance
     DependsOn: DefaultRoute
