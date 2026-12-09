@@ -29,6 +29,8 @@ class BackendClientTest {
   private static final String SNAPSHOT_URL = "http://backend/planning/snapshot?sku=COLA"
     + "&historyFrom=2026-11-09&historyTo=2026-12-07";
 
+  private static final String TOKEN_URL = "http://keycloak/token";
+
   private MockRestServiceServer server;
   private BackendClient client;
 
@@ -37,7 +39,7 @@ class BackendClientTest {
     RestClient.Builder builder = RestClient.builder().baseUrl("http://backend");
     server = MockRestServiceServer.bindTo(builder).build();
     client = new BackendClient(builder.build(),
-      new BackendProperties("http://backend", "planning", "secret", null, null), Clock.systemUTC());
+      new BackendProperties("http://backend", TOKEN_URL, "planning", "secret", null, null), Clock.systemUTC());
   }
 
   @Test
@@ -59,7 +61,7 @@ class BackendClientTest {
   }
 
   @Test
-  void signsInAgainWhenTheTokenIsRejected() {
+  void requestsNewTokenWhenTheTokenIsRejected() {
     expectLogin("old");
     server.expect(requestTo(SNAPSHOT_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
     expectLogin("new");
@@ -81,11 +83,11 @@ class BackendClientTest {
   }
 
   @Test
-  void explainsWrongCredentials() {
-    server.expect(requestTo("http://backend/auth/login")).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+  void explainsWrongClientCredentials() {
+    server.expect(requestTo(TOKEN_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
 
     BackendUnavailableException exception = assertThrows(BackendUnavailableException.class, this::snapshot);
-    assertTrue(exception.getMessage().contains("BACKEND_USERNAME"), exception.getMessage());
+    assertTrue(exception.getMessage().contains("BACKEND_CLIENT_SECRET"), exception.getMessage());
   }
 
   private PlanningSnapshotDto snapshot() {
@@ -93,8 +95,8 @@ class BackendClientTest {
   }
 
   private void expectLogin(String token) {
-    server.expect(requestTo("http://backend/auth/login"))
+    server.expect(requestTo(TOKEN_URL))
       .andExpect(method(HttpMethod.POST))
-      .andRespond(withSuccess("{\"accessToken\":\"" + token + "\"}", MediaType.APPLICATION_JSON));
+      .andRespond(withSuccess("{\"access_token\":\"" + token + "\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
   }
 }

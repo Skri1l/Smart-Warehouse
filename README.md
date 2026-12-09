@@ -34,7 +34,7 @@ For the full product specification (goals, scope, domain model, business flows) 
 |---|---|
 | OpenAPI spec in the repository, validated | [Documentation/api/openapi.yaml](Documentation/api/openapi.yaml) (OpenAPI 3.1, Redocly lint in [`api-docs-ci.yml`](.github/workflows/api-docs-ci.yml)) |
 | Samples, status codes, error messages, data models | Every operation and schema in `openapi.yaml`; see the [API reference](https://skri1l.github.io/Smart-Warehouse/api/) |
-| Authentication | JWT bearer scheme `bearerAuth` in the spec; `POST /auth/login` and `/auth/register` documented; 401 on every protected operation |
+| Authentication | Keycloak-issued JWT bearer scheme `bearerAuth` in the spec; `POST /auth/login` and `/auth/register` documented; 401 on every protected operation |
 | Getting Started + integration tutorial | [GETTING_STARTED.md](Documentation/api/GETTING_STARTED.md), [tutorials/connect-shelf-camera.md](Documentation/api/tutorials/connect-shelf-camera.md) |
 | Published docs | Redoc on GitHub Pages; Swagger UI at `http://localhost:8080/swagger-ui.html`. How it is built: [Documentation/api/README.md](Documentation/api/README.md) |
 
@@ -117,7 +117,7 @@ Alternatively, run the backend together with PostgreSQL in Docker:
 
 ```bash
 cd Backend
-cp .env.example .env   # adjust ports/password if 8080 or 5432 are taken; set your own JWT_SECRET
+cp .env.example .env   # adjust ports/passwords if 8080, 5432 or 8180 are taken; Keycloak is started by the same compose file
 docker compose up -d --build
 ```
 
@@ -130,7 +130,7 @@ Once the backend is running, the interactive API docs are available at:
 
 (Replace `8080` with `BACKEND_PORT` from `Backend/.env` if you changed it.)
 
-The docs themselves are public. Every endpoint except `POST /auth/register` and `POST /auth/login` needs a JWT: sign in with `/auth/login`, press **Authorize** in Swagger UI, paste the `accessToken`, then use **Try it out**. The token lives 15 minutes. Step by step: [Documentation/api/GETTING_STARTED.md](Documentation/api/GETTING_STARTED.md#3-get-an-access-token).
+The docs themselves are public. Every endpoint except `POST /auth/register` and `POST /auth/login` needs a JWT: sign in with `/auth/login` (the backend gets the token from Keycloak), press **Authorize** in Swagger UI, paste the `accessToken`, then use **Try it out**. The token lives 15 minutes. Step by step: [Documentation/api/GETTING_STARTED.md](Documentation/api/GETTING_STARTED.md#3-get-an-access-token).
 
 If you get **HTTP 403** or an unexpected page at that address, another application is most likely occupying the port — check with `docker ps` / `netstat -ano | findstr :8080`.
 

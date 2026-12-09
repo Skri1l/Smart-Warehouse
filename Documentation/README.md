@@ -20,6 +20,7 @@ All documentation is Markdown, lives in this repository, and changes go through 
 | [PIPELINE_RUN.md](PIPELINE_RUN.md) | The whole chain on one PC with `scripts/pipeline.sh`: backend + PostgreSQL in Docker, Vision, emulator or webcam, data in Swagger |
 | [CI_CD.md](CI_CD.md) | All GitHub Actions workflows: stages, quality gates, secrets, criteria checklist |
 | [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) | AWS deployment: architecture, resources, network, secrets, step-by-step setup, verification, teardown |
+| [KEYCLOAK.md](KEYCLOAK.md) | Authentication and roles through Keycloak: login flow, token validation, local run, configuration |
 
 ## Hardware
 

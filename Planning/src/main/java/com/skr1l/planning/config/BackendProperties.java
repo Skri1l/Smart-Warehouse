@@ -6,15 +6,13 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
 
-/**
- * Connection to the Backend. Planning signs in as a user with the MANAGER or ADMIN role.
- */
 @Validated
 @ConfigurationProperties(prefix = "backend")
 public record BackendProperties(
   @NotBlank String baseUrl,
-  @NotBlank String username,
-  @NotBlank String password,
+  @NotBlank String tokenUri,
+  @NotBlank String clientId,
+  @NotBlank String clientSecret,
   Duration connectTimeout,
   Duration readTimeout
 ) {
