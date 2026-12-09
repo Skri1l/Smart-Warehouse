@@ -2414,7 +2414,7 @@ paths:
                 status: 409
                 message: User with that username or email already exists
       security: []
-      description: "Creates a user in Keycloak with the realm role `WORKER` and returns its Keycloak ID. Then sign in with `POST /auth/login`. E-mail and username must be unique."
+      description: Creates a user in Keycloak with the realm role `WORKER` and returns its Keycloak ID. Then sign in with `POST /auth/login`. E-mail and username must be unique.
   /auth/login:
     post:
       tags:
