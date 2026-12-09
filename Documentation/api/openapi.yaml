@@ -20,8 +20,8 @@ info:
     |---|---|
     | Base URL | `http://localhost:8080` when run locally. All paths start at the root (no `/api/v1` prefix yet). |
     | Format | JSON (`application/json`) in and out; camera photos are `multipart/form-data`. |
-    | Authentication | JWT bearer token. Get it from `POST /auth/login` (public, as is `POST /auth/register`) and send `Authorization: Bearer <token>` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. |
-    | Roles | The token carries the user's role (`ROLE_WORKER`, `ROLE_MANAGER`, `ROLE_ADMIN`), but the backend does not check roles yet: any signed-in user can call any endpoint. |
+    | Authentication | JWT bearer token issued by Keycloak. Get it from `POST /auth/login` (the backend exchanges the credentials with Keycloak; public, as is `POST /auth/register`) and send `Authorization: Bearer <token>` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. |
+    | Roles | The token carries the user's Keycloak realm roles (`WORKER`, `MANAGER`, `ADMIN`). `/planning/**` is limited to `MANAGER` and `ADMIN` (403 otherwise); every other endpoint accepts any signed-in user. |
     | Create | `POST` returns **201** and the new resource **ID as a bare number** (e.g. `7`), not the object. Fetch it with `GET /{resource}/{id}`. |
     | Update / delete | `PUT` replaces the whole resource and returns it (**200**); `DELETE` and status actions (`PATCH …/activate`) return **204** with no body. |
     | Lists | Plain JSON arrays, not paginated yet. |
@@ -60,7 +60,7 @@ security:
   - bearerAuth: []
 tags:
   - name: Authentication
-    description: "Sign in to get a JWT access token, or register a new user. These two endpoints are public; every other endpoint needs `Authorization: Bearer <token>`."
+    description: "Sign in to get a Keycloak JWT access token, or register a new user (created in Keycloak). These two endpoints are public; every other endpoint needs `Authorization: Bearer <token>`."
   - name: Warehouses
     description: Warehouses (sites). Unique by name + address.
   - name: Racks
@@ -2386,13 +2386,12 @@ paths:
         required: true
       responses:
         "201":
-          description: User registered. The body is the ID of the new resource.
+          description: User registered. The body is the ID of the new user in Keycloak (a UUID string).
           content:
             application/json:
               schema:
-                type: integer
-                format: int64
-              example: 1
+                type: string
+              example: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
         "400":
           description: Invalid request data
           content:
@@ -2413,9 +2412,9 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
                 status: 409
-                message: User with that email already exists
+                message: User with that username or email already exists
       security: []
-      description: "Creates a user with role `WORKER` and status `ACTIVE` and returns its ID. Then sign in with `POST /auth/login`. Same rules as `POST /users`: e-mail and username must be unique."
+      description: "Creates a user in Keycloak with the realm role `WORKER` and returns its Keycloak ID. Then sign in with `POST /auth/login`. E-mail and username must be unique."
   /auth/login:
     post:
       tags:
