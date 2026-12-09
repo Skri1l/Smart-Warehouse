@@ -1,151 +1,35 @@
 package com.skr1l.backend.auth;
 
-import com.skr1l.backend.user.enums.UserRole;
-import com.skr1l.backend.user.enums.UserStatus;
-import com.skr1l.backend.user.repository.UserRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
-@SpringBootTest(properties = {
-  "JWT_SECRET=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
-})
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Transactional
 class AuthIntegrationTest {
-
-  private static final String USERNAME = "auth-test-worker";
-  private static final String PASSWORD = "test-password";
 
   @Autowired
   private MockMvc mockMvc;
 
-  @Autowired
-  private UserRepository userRepository;
-
-  @Autowired
-  private PasswordEncoder passwordEncoder;
-
-  @Autowired
+  @MockitoBean
   private JwtDecoder jwtDecoder;
-
-  @BeforeEach
-  void setUp() throws Exception {
-    mockMvc.perform(post("/auth/register")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("""
-                                {
-                                    "email": "auth-test@example.com",
-                                    "username": "auth-test-worker",
-                                    "password": "test-password"
-                                }
-                                """))
-      .andExpect(status().isCreated());
-  }
-
-  @Test
-  void registerShouldPersistUserWithEncodedPassword() {
-    var user = userRepository.findByUsername(USERNAME)
-      .orElseThrow();
-
-    assertEquals(UserRole.WORKER, user.getRole());
-    assertEquals(UserStatus.ACTIVE, user.getStatus());
-    assertNotEquals(PASSWORD, user.getPasswordHash());
-    assertTrue(passwordEncoder.matches(
-      PASSWORD, user.getPasswordHash()));
-  }
-
-  @Test
-  void registerShouldRejectDuplicateUser() throws Exception {
-    mockMvc.perform(post("/auth/register")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("""
-                                {
-                                    "email": "auth-test@example.com",
-                                    "username": "auth-test-worker",
-                                    "password": "test-password"
-                                }
-                                """))
-      .andExpect(status().isConflict());
-  }
-
-  @Test
-  void registerShouldRejectInvalidData() throws Exception {
-    mockMvc.perform(post("/auth/register")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("""
-                                {
-                                    "email": "",
-                                    "username": "",
-                                    "password": ""
-                                }
-                                """))
-      .andExpect(status().isBadRequest());
-  }
-
-  @Test
-  void loginShouldReturnValidJwt() throws Exception {
-    String token = login();
-
-    var jwt = jwtDecoder.decode(token);
-
-    assertEquals(USERNAME, jwt.getSubject());
-    assertTrue(jwt.getClaimAsStringList("roles")
-      .contains("ROLE_WORKER"));
-  }
-
-  @Test
-  void loginShouldRejectInvalidPassword() throws Exception {
-    mockMvc.perform(post("/auth/login")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("""
-                                {
-                                    "username": "auth-test-worker",
-                                    "password": "wrong-password"
-                                }
-                                """))
-      .andExpect(status().isUnauthorized());
-  }
-
-  @Test
-  void loginShouldRejectUnknownUser() throws Exception {
-    mockMvc.perform(post("/auth/login")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("""
-                                {
-                                    "username": "unknown-user",
-                                    "password": "test-password"
-                                }
-                                """))
-      .andExpect(status().isUnauthorized());
-  }
-
-  @Test
-  void loginShouldRejectBlockedUser() throws Exception {
-    var user = userRepository.findByUsername(USERNAME)
-      .orElseThrow();
-
-    user.setStatus(UserStatus.BLOCKED);
-    userRepository.saveAndFlush(user);
-
-    mockMvc.perform(post("/auth/login")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(loginBody()))
-      .andExpect(status().isUnauthorized());
-  }
 
   @Test
   void protectedEndpointShouldRejectAnonymousUser() throws Exception {
@@ -155,6 +39,8 @@ class AuthIntegrationTest {
 
   @Test
   void protectedEndpointShouldRejectInvalidToken() throws Exception {
+    when(jwtDecoder.decode("invalid-token")).thenThrow(new BadJwtException("bad"));
+
     mockMvc.perform(get("/warehouses")
         .header("Authorization", "Bearer invalid-token"))
       .andExpect(status().isUnauthorized());
@@ -162,32 +48,40 @@ class AuthIntegrationTest {
 
   @Test
   void protectedEndpointShouldAllowAuthenticatedUser() throws Exception {
+    when(jwtDecoder.decode("worker-token")).thenReturn(jwt("worker-token", "WORKER"));
+
     mockMvc.perform(get("/warehouses")
-        .header("Authorization", "Bearer " + login()))
-      .andExpect(status().isOk())
-      .andExpect(jsonPath("$").isArray());
+        .header("Authorization", "Bearer worker-token"))
+      .andExpect(status().isOk());
   }
 
-  private String login() throws Exception {
-    String response = mockMvc.perform(post("/auth/login")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(loginBody()))
-      .andExpect(status().isOk())
-      .andExpect(jsonPath("$.accessToken").isNotEmpty())
-      .andReturn()
-      .getResponse()
-      .getContentAsString();
+  @Test
+  void planningEndpointShouldRejectWorkerRole() throws Exception {
+    when(jwtDecoder.decode("worker-token")).thenReturn(jwt("worker-token", "WORKER"));
 
-    return com.jayway.jsonpath.JsonPath.read(
-      response, "$.accessToken");
+    mockMvc.perform(get("/planning/snapshot")
+        .header("Authorization", "Bearer worker-token"))
+      .andExpect(status().isForbidden());
   }
 
-  private String loginBody() {
-    return """
-                {
-                    "username": "auth-test-worker",
-                    "password": "test-password"
-                }
-                """;
+  @Test
+  void planningEndpointShouldAcceptManagerRole() throws Exception {
+    when(jwtDecoder.decode("manager-token")).thenReturn(jwt("manager-token", "MANAGER"));
+
+    mockMvc.perform(get("/planning/snapshot")
+        .header("Authorization", "Bearer manager-token"))
+      .andExpect(result -> assertNotEquals(403, result.getResponse().getStatus()))
+      .andExpect(result -> assertNotEquals(401, result.getResponse().getStatus()));
+  }
+
+  private Jwt jwt(String value, String role) {
+    return Jwt.withTokenValue(value)
+      .header("alg", "RS256")
+      .subject("user-id")
+      .claim("preferred_username", "user")
+      .claim("realm_access", Map.of("roles", List.of(role)))
+      .issuedAt(Instant.now())
+      .expiresAt(Instant.now().plusSeconds(300))
+      .build();
   }
 }

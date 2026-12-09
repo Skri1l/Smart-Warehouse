@@ -2,103 +2,130 @@ package com.skr1l.backend.auth;
 
 import com.skr1l.backend.auth.dto.LoginRequestDto;
 import com.skr1l.backend.auth.service.AuthService;
+import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
 import com.skr1l.backend.user.dto.UserRequestDTO;
-import com.skr1l.backend.user.service.UserService;
+import com.skr1l.backend.user.User;
+import com.skr1l.backend.user.enums.UserStatus;
+import com.skr1l.backend.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.*;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.authentication.*;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
+import java.net.URI;
+import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withCreatedEntity;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
-@ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
-  @Mock
-  private AuthenticationManager authenticationManager;
+  private static final String USERS_URI = "http://keycloak/admin/realms/smart-warehouse/users";
+  private static final String TOKEN_URI = "http://keycloak/realms/smart-warehouse/protocol/openid-connect/token";
 
-  @Mock
-  private UserService userService;
-
-  @Mock
-  private JwtEncoder jwtEncoder;
-
-  @InjectMocks
+  private MockRestServiceServer server;
+  private UserRepository userRepository;
   private AuthService authService;
 
-  @Test
-  void loginShouldReturnTokenWhenCredentialsAreValid() {
-    var credentials = new LoginRequestDto("worker", "password");
-
-    var authentication = UsernamePasswordAuthenticationToken.authenticated(
-      "worker",
-      null,
-      List.of(new SimpleGrantedAuthority("ROLE_WORKER"))
-    );
-
-    Jwt jwt = mock(Jwt.class);
-
-    when(authenticationManager.authenticate(any()))
-      .thenReturn(authentication);
-    when(jwtEncoder.encode(any(JwtEncoderParameters.class)))
-      .thenReturn(jwt);
-    when(jwt.getTokenValue()).thenReturn("test-token");
-
-    assertEquals("test-token", authService.login(credentials));
-
-    ArgumentCaptor<JwtEncoderParameters> captor =
-      ArgumentCaptor.forClass(JwtEncoderParameters.class);
-
-    verify(jwtEncoder).encode(captor.capture());
-
-    JwtClaimsSet claims = captor.getValue().getClaims();
-
-    assertEquals("worker", claims.getSubject());
-    assertEquals("smart-warehouse", claims.getClaimAsString("iss"));
-    assertEquals(List.of("ROLE_WORKER"), claims.getClaimAsStringList("roles"));
-    assertEquals(900, claims.getExpiresAt().getEpochSecond()
-      - claims.getIssuedAt().getEpochSecond());
+  @BeforeEach
+  void setUp() {
+    RestClient.Builder builder = RestClient.builder();
+    server = MockRestServiceServer.bindTo(builder).build();
+    userRepository = mock(UserRepository.class);
+    var properties = new KeycloakProperties(
+      "http://keycloak", "http://keycloak/realms/smart-warehouse", "smart-warehouse", "backend", "secret");
+    authService = new AuthService(builder.build(), properties, userRepository);
   }
 
   @Test
-  void loginShouldThrowExceptionWhenCredentialsAreInvalid() {
-    when(authenticationManager.authenticate(any()))
-      .thenThrow(new BadCredentialsException("Invalid credentials"));
+  void loginShouldReturnAccessTokenWhenCredentialsAreValid() {
+    server.expect(requestTo(TOKEN_URI))
+      .andExpect(method(HttpMethod.POST))
+      .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
+      .andExpect(content().string(org.hamcrest.Matchers.containsString("grant_type=password")))
+      .andRespond(withSuccess("{\"access_token\":\"kc-token\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
 
-    assertThrows(BadCredentialsException.class,
-      () -> authService.login(
-        new LoginRequestDto("worker", "wrong-password")));
-
-    verifyNoInteractions(jwtEncoder);
+    assertEquals("kc-token", authService.login(new LoginRequestDto("worker", "password")));
+    server.verify();
   }
 
   @Test
-  void loginShouldThrowExceptionWhenUserIsBlocked() {
-    when(authenticationManager.authenticate(any()))
-      .thenThrow(new DisabledException("User is blocked"));
+  void loginShouldRejectWrongCredentials() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
 
-    assertThrows(DisabledException.class,
-      () -> authService.login(
-        new LoginRequestDto("worker", "password")));
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "wrong")));
 
-    verifyNoInteractions(jwtEncoder);
+    assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
   }
 
   @Test
-  void registerShouldReturnCreatedUserId() {
-    var credentials = new UserRequestDTO(
-      "worker@example.com", "worker", "password");
+  void loginShouldTreatInvalidGrantAsWrongCredentials() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
 
-    when(userService.createUser(credentials)).thenReturn(1L);
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "wrong")));
 
-    assertEquals(1L, authService.register(credentials));
+    assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+  }
 
-    verify(userService).createUser(credentials);
+  @Test
+  void loginShouldRejectBlockedUserWithoutCallingKeycloak() {
+    var user = new User();
+    user.setStatus(UserStatus.BLOCKED);
+    when(userRepository.findByUsername("worker")).thenReturn(Optional.of(user));
+
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "password")));
+
+    assertEquals(HttpStatus.UNAUTHORIZED, exception.getStatusCode());
+    server.verify();
+  }
+
+  @Test
+  void loginShouldReportUnavailableIdentityProvider() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withServerError());
+
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "password")));
+
+    assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+  }
+
+  @Test
+  void registerShouldCreateKeycloakUserAndReturnItsId() {
+    server.expect(requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"svc-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(USERS_URI))
+      .andExpect(method(HttpMethod.POST))
+      .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("Authorization", "Bearer svc-token"))
+      .andRespond(withCreatedEntity(URI.create(USERS_URI + "/abc-123")));
+
+    assertEquals("abc-123", authService.register(new UserRequestDTO("w@example.com", "worker", "password")));
+    server.verify();
+  }
+
+  @Test
+  void registerShouldRejectDuplicateUser() {
+    server.expect(requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"svc-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(USERS_URI)).andRespond(withStatus(HttpStatus.CONFLICT));
+
+    assertThrows(UserAlreadyExistsException.class,
+      () -> authService.register(new UserRequestDTO("w@example.com", "worker", "password")));
   }
 }
