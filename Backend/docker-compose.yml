@@ -70,6 +70,12 @@ services:
 
     restart: unless-stopped
 
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: smart-warehouse-kafka
+    ports:
+      - "9092:9092"
+
   backend:
     build:
       context: .
