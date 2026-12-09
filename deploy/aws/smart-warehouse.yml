@@ -306,7 +306,10 @@ Resources:
     Properties:
       Roles: [!Ref InstanceRole]
 
-  AppInstance:
+  # Renamed from AppInstance on 2026-12-09: AWS removed the root volume of the old instance
+  # while the account was suspended. A new logical ID makes CloudFormation create a fresh
+  # instance and move the Elastic IP to it, so the public URL stays the same.
+  AppHost:
     Type: AWS::EC2::Instance
     DependsOn: DefaultRoute
     Properties:
@@ -386,7 +389,7 @@ Resources:
     DependsOn: GatewayAttachment
     Properties:
       Domain: vpc
-      InstanceId: !Ref AppInstance
+      InstanceId: !Ref AppHost
       Tags: [{ Key: Name, Value: smart-warehouse }]
 
   # Restarts the instance on new hardware if the underlying host fails.
@@ -396,7 +399,7 @@ Resources:
       AlarmDescription: Recover the Smart Warehouse instance when the AWS system status check fails
       Namespace: AWS/EC2
       MetricName: StatusCheckFailed_System
-      Dimensions: [{ Name: InstanceId, Value: !Ref AppInstance }]
+      Dimensions: [{ Name: InstanceId, Value: !Ref AppHost }]
       Statistic: Maximum
       Period: 60
       EvaluationPeriods: 2
@@ -472,7 +475,7 @@ Resources:
                 Effect: Allow
                 Action: ssm:SendCommand
                 Resource:
-                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppInstance}
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppHost}
                   - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
               - Sid: ReadDeployResult
                 Effect: Allow
@@ -503,7 +506,7 @@ Outputs:
     Value: !Ref ElasticIp
   InstanceId:
     Description: GitHub variable AWS_INSTANCE_ID
-    Value: !Ref AppInstance
+    Value: !Ref AppHost
   DeployRoleArn:
     Description: GitHub variable AWS_DEPLOY_ROLE_ARN
     Value: !GetAtt DeployRole.Arn
