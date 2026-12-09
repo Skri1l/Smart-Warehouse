@@ -4,9 +4,8 @@ The hosted Smart Warehouse stack ([ADR-0011](adr/0011-hosted-server-deployment.m
 
 | | |
 |---|---|
-| Public URL (`AppUrl`) | <https://63-189-101-205.sslip.io/> (Elastic IP `63.189.101.205`) |
-| API docs (Swagger UI) | <https://63-189-101-205.sslip.io/docs>: sign in with `POST /auth/register` → `POST /auth/login` → *Authorize* |
-| Region | `eu-central-1` (Frankfurt) |
+| Public URL (`AppUrl`) | <!-- <https://63-189-101-205.sslip.io/> --> Stand is currently stopped (Elastic IP `63.189.101.205`) ||
+| API docs (Swagger UI) | <!-- <https://63-189-101-205.sslip.io/docs> --> `/docs` on the public URL: sign in with `POST /auth/register` → `POST /auth/login` → *Authorize* || Region | `eu-central-1` (Frankfurt) |
 | Infrastructure as code | [`deploy/aws/smart-warehouse.yml`](../deploy/aws/smart-warehouse.yml) (CloudFormation, one stack) |
 | Runtime | [`deploy/docker-compose.prod.yml`](../deploy/docker-compose.prod.yml), [`deploy/Caddyfile`](../deploy/Caddyfile) |
 | Delivery | [`.github/workflows/deploy-aws.yml`](../.github/workflows/deploy-aws.yml) ([CI_CD.md](CI_CD.md)) |
