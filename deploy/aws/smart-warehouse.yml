@@ -149,7 +149,6 @@ Resources:
   DbPasswordSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Name: smart-warehouse/prod/db-password
       Description: Master password of the RDS database (generated, never in git).
       GenerateSecretString:
         PasswordLength: 32
@@ -158,7 +157,6 @@ Resources:
   JwtSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Name: smart-warehouse/prod/jwt-secret
       Description: JWT signing key. 64 alphanumeric characters = valid Base64 of 48 bytes (SecurityConfig needs >= 32).
       GenerateSecretString:
         PasswordLength: 64
