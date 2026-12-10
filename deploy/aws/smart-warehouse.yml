@@ -154,12 +154,22 @@ Resources:
         PasswordLength: 32
         ExcludePunctuation: true
 
-  JwtSecret:
+  # Keycloak (identity provider, Documentation/KEYCLOAK.md). deploy.sh reads their ARNs from
+  # instance.env or, on an instance created before they existed, finds them by name prefix.
+  KeycloakAdminSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Description: JWT signing key. 64 alphanumeric characters = valid Base64 of 48 bytes (SecurityConfig needs >= 32).
+      Description: Password of the Keycloak bootstrap admin (user admin). The admin console is not public.
       GenerateSecretString:
-        PasswordLength: 64
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  KeycloakClientSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Secret of the Keycloak client smart-warehouse-backend (login proxy and registration).
+      GenerateSecretString:
+        PasswordLength: 48
         ExcludePunctuation: true
 
   # ---------------------------------------------------------------- database (managed)
@@ -289,7 +299,11 @@ Resources:
               - Sid: ReadOwnSecrets
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
-                Resource: [!Ref DbPasswordSecret, !Ref JwtSecret]
+                Resource: [!Ref DbPasswordSecret, !Ref KeycloakAdminSecret, !Ref KeycloakClientSecret]
+              - Sid: FindKeycloakSecrets
+                Effect: Allow
+                Action: secretsmanager:ListSecrets # metadata only; this action has no resource scope
+                Resource: "*"
               - Sid: WriteBackups
                 Effect: Allow
                 Action: [s3:PutObject, s3:GetObject, s3:ListBucket]
@@ -347,7 +361,8 @@ Resources:
           DB_NAME=smart_warehouse
           DB_USER=smart_warehouse
           DB_PASSWORD_SECRET_ARN=${DbPasswordSecret}
-          JWT_SECRET_ARN=${JwtSecret}
+          KEYCLOAK_ADMIN_SECRET_ARN=${KeycloakAdminSecret}
+          KEYCLOAK_CLIENT_SECRET_ARN=${KeycloakClientSecret}
           BACKUP_BUCKET=${BackupBucket}
           LOG_GROUP=${LogGroup}
           APP_DOMAIN=${AppDomain}
@@ -356,10 +371,11 @@ Resources:
           sed -i 's/^ *//' /opt/smart-warehouse/instance.env
           chmod 600 /opt/smart-warehouse/instance.env
 
-          # Only deploy/ is checked out; the workflow moves it to the deployed commit.
+          # Only deploy/ and the Keycloak realm are checked out; the workflow moves them to the
+          # deployed commit.
           git clone --depth 1 --filter=blob:none --sparse \
             https://github.com/${GitHubRepository}.git /opt/smart-warehouse/repo
-          git -C /opt/smart-warehouse/repo sparse-checkout set deploy
+          git -C /opt/smart-warehouse/repo sparse-checkout set deploy Backend/keycloak
 
           cat > /etc/systemd/system/smart-warehouse-backup.service <<'EOF'
           [Unit]
