@@ -15,8 +15,7 @@ name: Deploy to AWS
 # "production" environment; its "Deployment branches" rule decides which branches may deploy.
 on:
   push:
-    # TEMPORARY: test deployment of Keycloak on the stack. Remove before merging.
-    branches: [main, fix/replace-app-instance]
+    branches: [main]
     paths:
       - "Backend/**"
       - "Vision/**"
