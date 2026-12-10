@@ -21,8 +21,8 @@ This guide takes you from a fresh clone to your first API calls in about 10 minu
 
 ```bash
 cd Backend
-cp .env.example .env          # set POSTGRES_PASSWORD and JWT_SECRET; change ports if 8080/5432 are taken
-docker compose up -d --build  # postgres + vision + backend
+cp .env.example .env          # set POSTGRES_PASSWORD and the Keycloak secrets; change ports if 8080/5432/8180 are taken
+docker compose up -d --build  # postgres + keycloak + vision + backend + planning
 ```
 
 **Without Docker** (PostgreSQL already running, database `smart_warehouse`):
@@ -30,7 +30,7 @@ docker compose up -d --build  # postgres + vision + backend
 ```bash
 cd Backend
 export SPRING_DATASOURCE_USERNAME=smart_warehouse SPRING_DATASOURCE_PASSWORD=<your password>
-export JWT_SECRET=$(openssl rand -base64 32)   # signs access tokens; Base64, at least 32 bytes
+export KEYCLOAK_CLIENT_SECRET=<backend client secret>   # Keycloak must be reachable at http://localhost:8180 (realm smart-warehouse)
 ./mvnw spring-boot:run
 ```
 
@@ -47,14 +47,16 @@ curl -s http://localhost:8080/v3/api-docs | head -c 80
 
 Every endpoint except `POST /auth/register` and `POST /auth/login` needs a JWT access token. Without it the backend answers `401` with an empty body.
 
-**Register a user** (new users get the role `WORKER`):
+**Register a user** (the user is created in Keycloak and gets the role `WORKER`):
 
 ```bash
 curl -X POST http://localhost:8080/auth/register \
   -H "Content-Type: application/json" \
   -d '{"email": "anna@example.com", "username": "anna", "password": "S3cure-passw0rd"}'
-# 1
+# 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77 (the user ID in Keycloak)
 ```
+
+The local Keycloak realm also has ready users `worker`, `manager` and `admin` (the password is the same as the user name); `manager` and `admin` can call `/planning/**`.
 
 **Sign in** and keep the token in a shell variable:
 
