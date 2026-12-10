@@ -4,8 +4,8 @@ The hosted Smart Warehouse stack ([ADR-0011](adr/0011-hosted-server-deployment.m
 
 | | |
 |---|---|
-| Public URL (`AppUrl`) | <https://63-189-101-205.sslip.io/> (Elastic IP `63.189.101.205`) |
-| API docs (Swagger UI) | <https://63-189-101-205.sslip.io/docs>: sign in with `POST /auth/register` → `POST /auth/login` → *Authorize* |
+| Public URL (`AppUrl`) | <https://3-73-179-104.sslip.io/> (Elastic IP `3.73.179.104`) |
+| API docs (Swagger UI) | <https://3-73-179-104.sslip.io/docs>: sign in with `POST /auth/register` → `POST /auth/login` → *Authorize* |
 | Region | `eu-central-1` (Frankfurt) |
 | Infrastructure as code | [`deploy/aws/smart-warehouse.yml`](../deploy/aws/smart-warehouse.yml) (CloudFormation, one stack) |
 | Runtime | [`deploy/docker-compose.prod.yml`](../deploy/docker-compose.prod.yml), [`deploy/Caddyfile`](../deploy/Caddyfile) |

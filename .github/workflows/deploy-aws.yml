@@ -15,8 +15,7 @@ name: Deploy to AWS
 # "production" environment; its "Deployment branches" rule decides which branches may deploy.
 on:
   push:
-    # TEMPORARY: fix/replace-app-instance test-deploys the re-created stack. Remove before merging.
-    branches: [main, fix/replace-app-instance]
+    branches: [main]
     paths:
       - "Backend/**"
       - "Vision/**"
