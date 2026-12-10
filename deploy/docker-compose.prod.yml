@@ -2,12 +2,13 @@
 #
 # Started by deploy/scripts/deploy.sh, which exports every variable below:
 # non-secret values come from /opt/smart-warehouse/instance.env (written by CloudFormation),
-# DB_PASSWORD and JWT_SECRET are read from AWS Secrets Manager at deploy time and passed to
-# the containers as environment variables only; they are never written to disk or to git.
+# DB_PASSWORD, KEYCLOAK_ADMIN_PASSWORD and KEYCLOAK_CLIENT_SECRET are read from AWS Secrets
+# Manager at deploy time and passed to the containers as environment variables only; they are
+# never written to disk or to git.
 #
 # PostgreSQL is NOT part of this file: the database is Amazon RDS (managed service).
-# Only the "web" container publishes ports (80/443); backend and vision are reachable
-# only on the internal Docker network.
+# Only the "web" container publishes ports (80/443); backend, keycloak and vision are
+# reachable only on the internal Docker network.
 
 name: smart-warehouse
 
@@ -43,7 +44,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://${DB_HOST:?}:5432/${DB_NAME:?}?sslmode=require
       SPRING_DATASOURCE_USERNAME: ${DB_USER:?}
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?}
-      JWT_SECRET: ${JWT_SECRET:?}
+      # Keycloak on the internal network: JWKS, token endpoint and issuer (Documentation/KEYCLOAK.md).
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/smart-warehouse
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?}
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       # Behind Caddy: honour X-Forwarded-Proto/Host/Prefix (Swagger server URL = /api/v1).
       SERVER_FORWARD_HEADERS_STRATEGY: framework
@@ -63,6 +67,42 @@ services:
     depends_on:
       vision:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    logging: *cloudwatch
+    restart: unless-stopped
+
+  keycloak:
+    # Identity provider. Not published: only the backend talks to it (login proxy, registration,
+    # JWKS), so the admin console is reachable only through an SSM port forward.
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start", "--import-realm"]
+    environment:
+      # Own database "keycloak" on the same RDS instance (deploy.sh creates it).
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://${DB_HOST:?}:5432/keycloak?sslmode=require
+      KC_DB_USERNAME: ${DB_USER:?}
+      KC_DB_PASSWORD: ${DB_PASSWORD:?}
+      # Fixed internal URL, so the token issuer equals KEYCLOAK_ISSUER_URI of the backend.
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      # Placeholder in the realm file (client smart-warehouse-backend).
+      KEYCLOAK_BACKEND_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=25
+    volumes:
+      # Production realm prepared by deploy.sh: no demo users, backend client only.
+      - /opt/smart-warehouse/keycloak/realm.json:/opt/keycloak/data/import/smart-warehouse-realm.json:ro
+    healthcheck:
+      # The image has no curl: ask the management port for /health/ready over bash /dev/tcp.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    mem_limit: 1g
     logging: *cloudwatch
     restart: unless-stopped
 
