@@ -10,9 +10,6 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "backend")
 public record BackendProperties(
   @NotBlank String baseUrl,
-  @NotBlank String tokenUri,
-  @NotBlank String clientId,
-  @NotBlank String clientSecret,
   Duration connectTimeout,
   Duration readTimeout
 ) {

@@ -37,6 +37,16 @@ public class GlobalExceptionHandler {
     return error(HttpStatus.BAD_GATEWAY, exception.getMessage(), List.of());
   }
 
+  @ExceptionHandler(BackendAccessDeniedException.class)
+  public ResponseEntity<ErrorResponse> handleAccessDenied(BackendAccessDeniedException exception) {
+    return error(exception.getStatus(), exception.getMessage(), List.of());
+  }
+
+  @ExceptionHandler(MissingAccessTokenException.class)
+  public ResponseEntity<ErrorResponse> handleMissingToken(MissingAccessTokenException exception) {
+    return error(HttpStatus.UNAUTHORIZED, exception.getMessage(), List.of());
+  }
+
   private static ResponseEntity<ErrorResponse> error(HttpStatus status, String message, List<String> details) {
     return ResponseEntity.status(status).body(new ErrorResponse(status.value(), message, details));
   }
