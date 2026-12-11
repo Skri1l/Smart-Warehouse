@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.8.2
     container_name: smart-warehouse-keycloak
     command: ["start-dev", "--import-realm"]
 
@@ -34,7 +34,6 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KEYCLOAK_BACKEND_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-dev-backend-secret}
-      KEYCLOAK_PLANNING_CLIENT_SECRET: ${BACKEND_CLIENT_SECRET:-dev-planning-secret}
 
     ports:
       - "${KEYCLOAK_PORT:-8180}:8080"
@@ -112,9 +111,6 @@ services:
 
     environment:
       BACKEND_BASE_URL: http://backend:8080
-      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/smart-warehouse/protocol/openid-connect/token
-      BACKEND_CLIENT_ID: smart-warehouse-planning
-      BACKEND_CLIENT_SECRET: ${BACKEND_CLIENT_SECRET:-dev-planning-secret}
       PLANNING_LEAD_TIME_DAYS: ${PLANNING_LEAD_TIME_DAYS:-1}
 
     ports:

@@ -35,6 +35,8 @@ class PlanningServiceTest {
 
   private static final LocalDate TODAY = LocalDate.of(2026, 12, 7);
 
+  private static final String TOKEN = "Bearer user-token";
+
   private final BackendClient backend = mock(BackendClient.class);
   private PlanningService service;
 
@@ -47,13 +49,13 @@ class PlanningServiceTest {
 
   @Test
   void plansAtLeastTheMinimumHorizonAndSavesRecommendations() {
-    when(backend.getSnapshot(eq(Set.of("COLA")), eq(TODAY.minusWeeks(4)), eq(TODAY)))
+    when(backend.getSnapshot(eq(TOKEN), eq(Set.of("COLA")), eq(TODAY.minusWeeks(4)), eq(TODAY)))
       .thenReturn(snapshot(List.of("GHOST")));
-    when(backend.saveRecommendations(any())).thenReturn(new ImportResultDto(1, 0, 0, 0, List.of()));
+    when(backend.saveRecommendations(eq(TOKEN), any())).thenReturn(new ImportResultDto(1, 0, 0, 0, List.of()));
 
     PlanningRunDto run = service.run(List.of(
       line(2, "COLA", 150, TODAY.plusDays(3)),
-      line(3, "COLA", 5, TODAY)), false);
+      line(3, "COLA", 5, TODAY)), false, TOKEN);
 
     assertEquals(TODAY.plusDays(7), run.horizonEnd());
     assertTrue(run.saved());
@@ -62,28 +64,28 @@ class PlanningServiceTest {
     assertTrue(run.warnings().stream().anyMatch(warning -> warning.contains("GHOST")));
 
     ArgumentCaptor<RecommendationBatchDto> saved = ArgumentCaptor.forClass(RecommendationBatchDto.class);
-    verify(backend).saveRecommendations(saved.capture());
+    verify(backend).saveRecommendations(eq(TOKEN), saved.capture());
     assertEquals(List.of("COLA"), saved.getValue().skus());
   }
 
   @Test
   void dryRunDoesNotSave() {
-    when(backend.getSnapshot(any(), any(), any())).thenReturn(snapshot(List.of()));
+    when(backend.getSnapshot(any(), any(), any(), any())).thenReturn(snapshot(List.of()));
 
-    PlanningRunDto run = service.run(List.of(line(2, "COLA", 150, TODAY.plusDays(10))), true);
+    PlanningRunDto run = service.run(List.of(line(2, "COLA", 150, TODAY.plusDays(10))), true, TOKEN);
 
     assertEquals(TODAY.plusDays(10), run.horizonEnd());
     assertFalse(run.saved());
     assertNull(run.backendResult());
-    verify(backend, never()).saveRecommendations(any());
+    verify(backend, never()).saveRecommendations(any(), any());
   }
 
   @Test
   void onlyPastLinesMeansNothingToPlan() {
-    PlanningRunDto run = service.run(List.of(line(2, "COLA", 1, TODAY.minusDays(1))), false);
+    PlanningRunDto run = service.run(List.of(line(2, "COLA", 1, TODAY.minusDays(1))), false, TOKEN);
 
     assertTrue(run.recommendations().isEmpty());
-    verify(backend, never()).getSnapshot(any(), any(), any());
+    verify(backend, never()).getSnapshot(any(), any(), any(), any());
   }
 
   private static PlanningSnapshotDto snapshot(List<String> unknown) {

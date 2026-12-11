@@ -44,7 +44,8 @@ public class SecurityConfig {
         .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register").permitAll()
         .requestMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
         .requestMatchers("/planning/**").hasAnyRole("MANAGER", "ADMIN")
-        .anyRequest().authenticated())
+        .requestMatchers("/company/**", "/users/**").hasRole("ADMIN")
+        .anyRequest().hasAnyRole("ADMIN", "MANAGER", "WORKER"))
       .exceptionHandling(exceptions -> exceptions
         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
       .oauth2ResourceServer(oauth2 -> oauth2

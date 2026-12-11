@@ -23,8 +23,20 @@ public record KeycloakProperties(
   }
 
   public String usersUri() {
+    return adminUri() + "/users";
+  }
+
+  public String organizationsUri() {
+    return adminUri() + "/organizations";
+  }
+
+  public String rolesUri() {
+    return adminUri() + "/roles";
+  }
+
+  private String adminUri() {
     String base = serverUrl.endsWith("/") ? serverUrl.substring(0, serverUrl.length() - 1) : serverUrl;
-    return base + "/admin/realms/" + realm + "/users";
+    return base + "/admin/realms/" + realm;
   }
 
   private String realmUrl() {

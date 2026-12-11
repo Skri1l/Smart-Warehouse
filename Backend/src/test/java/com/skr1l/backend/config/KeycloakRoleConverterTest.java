@@ -27,6 +27,26 @@ class KeycloakRoleConverterTest {
   @Test
   void shouldReturnNoAuthoritiesWithoutRealmAccess() {
     Jwt jwt = Jwt.withTokenValue("t").header("alg", "RS256").subject("s")
+      .claim("organization", List.of("kfc"))
+      .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
+
+    assertTrue(converter.convert(jwt).isEmpty());
+  }
+
+  @Test
+  void shouldReturnNoAuthoritiesForUserOutsideAnyCompany() {
+    Jwt jwt = Jwt.withTokenValue("t").header("alg", "RS256").subject("s")
+      .claim("realm_access", Map.of("roles", List.of("ADMIN")))
+      .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
+
+    assertTrue(converter.convert(jwt).isEmpty());
+  }
+
+  @Test
+  void shouldReturnNoAuthoritiesForUserInSeveralCompanies() {
+    Jwt jwt = Jwt.withTokenValue("t").header("alg", "RS256").subject("s")
+      .claim("realm_access", Map.of("roles", List.of("ADMIN")))
+      .claim("organization", List.of("kfc", "mcdonalds"))
       .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
 
     assertTrue(converter.convert(jwt).isEmpty());
@@ -35,6 +55,7 @@ class KeycloakRoleConverterTest {
   private Jwt jwt(Map<String, Object> realmAccess) {
     return Jwt.withTokenValue("t").header("alg", "RS256").subject("s")
       .claim("realm_access", realmAccess)
+      .claim("organization", List.of("kfc"))
       .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
   }
 }

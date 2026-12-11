@@ -58,7 +58,7 @@ class DeviceServiceTest {
     @Test
     void createDeviceShouldReturnIdWhenDataIsValid() {
         // Arrange
-        when(deviceRepository.existsByDeviceKey("CAM-001"))
+        when(deviceRepository.existsByDeviceKeyInAnyCompany("CAM-001"))
                 .thenReturn(false);
 
         when(deviceRepository.existsByShelfId(20L))
@@ -85,7 +85,7 @@ class DeviceServiceTest {
     @Test
     void createDeviceShouldThrowExceptionWhenDeviceKeyAlreadyExists() {
         // Arrange
-        when(deviceRepository.existsByDeviceKey("CAM-001"))
+        when(deviceRepository.existsByDeviceKeyInAnyCompany("CAM-001"))
                 .thenReturn(true);
 
         // Act
@@ -99,7 +99,7 @@ class DeviceServiceTest {
     @Test
     void createDeviceShouldThrowExceptionWhenShelfAlreadyHasDevice() {
         // Arrange
-        when(deviceRepository.existsByDeviceKey("CAM-001"))
+        when(deviceRepository.existsByDeviceKeyInAnyCompany("CAM-001"))
                 .thenReturn(false);
 
         when(deviceRepository.existsByShelfId(20L))
@@ -116,7 +116,7 @@ class DeviceServiceTest {
     @Test
     void createDeviceShouldThrowExceptionWhenShelfDoesNotExist() {
         // Arrange
-        when(deviceRepository.existsByDeviceKey("CAM-001"))
+        when(deviceRepository.existsByDeviceKeyInAnyCompany("CAM-001"))
                 .thenReturn(false);
 
         when(deviceRepository.existsByShelfId(20L))
@@ -181,7 +181,7 @@ class DeviceServiceTest {
         when(deviceRepository.findById(30L))
                 .thenReturn(Optional.of(device));
 
-        when(deviceRepository.existsByDeviceKeyAndIdNot("CAM-002", 30L))
+        when(deviceRepository.existsByDeviceKeyInAnyCompanyAndIdNot("CAM-002", 30L))
                 .thenReturn(false);
 
         when(deviceRepository.existsByShelfIdAndIdNot(20L, 30L))
@@ -206,7 +206,7 @@ class DeviceServiceTest {
         when(deviceRepository.findById(30L))
                 .thenReturn(Optional.of(device));
 
-        when(deviceRepository.existsByDeviceKeyAndIdNot("CAM-002", 30L))
+        when(deviceRepository.existsByDeviceKeyInAnyCompanyAndIdNot("CAM-002", 30L))
                 .thenReturn(true);
 
         // Act
@@ -223,7 +223,7 @@ class DeviceServiceTest {
         when(deviceRepository.findById(30L))
                 .thenReturn(Optional.of(device));
 
-        when(deviceRepository.existsByDeviceKeyAndIdNot("CAM-002", 30L))
+        when(deviceRepository.existsByDeviceKeyInAnyCompanyAndIdNot("CAM-002", 30L))
                 .thenReturn(false);
 
         when(deviceRepository.existsByShelfIdAndIdNot(20L, 30L))

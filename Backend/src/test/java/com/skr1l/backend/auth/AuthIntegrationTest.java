@@ -56,6 +56,48 @@ class AuthIntegrationTest {
   }
 
   @Test
+  void protectedEndpointShouldRejectUserOutsideAnyCompany() throws Exception {
+    when(jwtDecoder.decode("no-company-token")).thenReturn(Jwt.withTokenValue("no-company-token")
+      .header("alg", "RS256")
+      .subject("user-id")
+      .claim("realm_access", Map.of("roles", List.of("ADMIN")))
+      .issuedAt(Instant.now())
+      .expiresAt(Instant.now().plusSeconds(300))
+      .build());
+
+    mockMvc.perform(get("/warehouses")
+        .header("Authorization", "Bearer no-company-token"))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void protectedEndpointShouldRejectCompanyMemberWithoutRole() throws Exception {
+    when(jwtDecoder.decode("pending-token")).thenReturn(jwt("pending-token", "offline_access"));
+
+    mockMvc.perform(get("/warehouses")
+        .header("Authorization", "Bearer pending-token"))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void companyMembersEndpointShouldRejectManagerRole() throws Exception {
+    when(jwtDecoder.decode("manager-token")).thenReturn(jwt("manager-token", "MANAGER"));
+
+    mockMvc.perform(get("/company/members")
+        .header("Authorization", "Bearer manager-token"))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void usersEndpointShouldRejectWorkerRole() throws Exception {
+    when(jwtDecoder.decode("worker-token")).thenReturn(jwt("worker-token", "WORKER"));
+
+    mockMvc.perform(get("/users")
+        .header("Authorization", "Bearer worker-token"))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
   void planningEndpointShouldRejectWorkerRole() throws Exception {
     when(jwtDecoder.decode("worker-token")).thenReturn(jwt("worker-token", "WORKER"));
 
@@ -80,6 +122,7 @@ class AuthIntegrationTest {
       .subject("user-id")
       .claim("preferred_username", "user")
       .claim("realm_access", Map.of("roles", List.of(role)))
+      .claim("organization", List.of("mcdonalds"))
       .issuedAt(Instant.now())
       .expiresAt(Instant.now().plusSeconds(300))
       .build();

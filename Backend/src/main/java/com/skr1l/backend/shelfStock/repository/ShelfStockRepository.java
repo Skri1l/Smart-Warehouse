@@ -31,11 +31,12 @@ public interface ShelfStockRepository extends JpaRepository<ShelfStock, Long> {
     SELECT p.sku AS productSku,
            COALESCE(SUM(s.quantity), 0) AS totalQuantity
     FROM products p
-    LEFT JOIN shelf_stock s ON s.product_id = p.id
-    WHERE p.sku IN (:skus)
+    LEFT JOIN shelf_stock s ON s.product_id = p.id AND s.company_alias = p.company_alias
+    WHERE p.sku IN (:skus) AND p.company_alias = :companyAlias
     GROUP BY p.sku
     """, nativeQuery = true)
-  List<ProductStockSummary> findStockTotalsBySkus(@Param("skus") List<String> skus);
+  List<ProductStockSummary> findStockTotalsBySkus(@Param("skus") List<String> skus,
+                                                  @Param("companyAlias") String companyAlias);
 
   /** Stock batches the planner can still use: in stock and not marked expired. */
   @Query("""

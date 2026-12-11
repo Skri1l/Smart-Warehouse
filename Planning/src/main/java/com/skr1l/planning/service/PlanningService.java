@@ -49,7 +49,7 @@ public class PlanningService {
     this.clock = clock;
   }
 
-  public PlanningRunDto run(List<OrderLine> lines, boolean dryRun) {
+  public PlanningRunDto run(List<OrderLine> lines, boolean dryRun, String authorization) {
     LocalDate today = LocalDate.now(clock);
     List<String> warnings = new ArrayList<>();
 
@@ -77,7 +77,7 @@ public class PlanningService {
       .orElse(today.plusDays(properties.minHorizonDays()));
 
     LocalDate historyFrom = today.minusWeeks(properties.historyWeeks());
-    PlanningSnapshotDto snapshot = backendClient.getSnapshot(linesBySku.keySet(), historyFrom, today);
+    PlanningSnapshotDto snapshot = backendClient.getSnapshot(authorization, linesBySku.keySet(), historyFrom, today);
 
     snapshot.unknownSkus().forEach(sku ->
       warnings.add("SKU " + sku + " is not in the warehouse catalogue and was not planned"));
@@ -102,7 +102,7 @@ public class PlanningService {
     }
 
     List<String> plannedSkus = plans.stream().map(ProductPlanDto::sku).toList();
-    ImportResultDto saved = backendClient.saveRecommendations(
+    ImportResultDto saved = backendClient.saveRecommendations(authorization,
       new RecommendationBatchDto(plannedSkus, recommendations));
 
     return new PlanningRunDto(today, horizonEnd, true, recommendations, plans, warnings, saved);
