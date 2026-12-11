@@ -950,3 +950,296 @@ databaseChangeLog:
             tableName: replenishment_recommendations
             columnName: reason
             newDataType: VARCHAR(1000)
+
+  - changeSet:
+      id: multi-tenancy-1
+      author: multi-tenancy
+      changes:
+        - addColumn:
+            tableName: warehouses
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: racks
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: shelves
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: shelf_stock
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: devices
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: image_events
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: recognition_results
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: stock_movements
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: products
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: demand_plans
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: replenishment_recommendations
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: purchase_orders
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: users
+            columns:
+              - column:
+                  name: company_alias
+                  type: VARCHAR(100)
+        - update:
+            tableName: warehouses
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: racks
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: shelves
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: shelf_stock
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: devices
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: image_events
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: recognition_results
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: stock_movements
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: products
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: demand_plans
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: replenishment_recommendations
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: purchase_orders
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - update:
+            tableName: users
+            columns:
+              - column:
+                  name: company_alias
+                  value: mcdonalds
+        - addNotNullConstraint:
+            tableName: warehouses
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: racks
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: shelves
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: shelf_stock
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: devices
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: image_events
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: recognition_results
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: stock_movements
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: products
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: demand_plans
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: replenishment_recommendations
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: purchase_orders
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - addNotNullConstraint:
+            tableName: users
+            columnName: company_alias
+            columnDataType: VARCHAR(100)
+        - dropUniqueConstraint:
+            tableName: products
+            constraintName: ukfhmd06dsmj6k0n90swsh8ie9g
+        - addUniqueConstraint:
+            tableName: products
+            columnNames: company_alias, sku
+            constraintName: uk_products_company_sku
+        - dropUniqueConstraint:
+            tableName: warehouses
+            constraintName: ukith2rs0524ge4mh4rbcdmtfvy
+        - addUniqueConstraint:
+            tableName: warehouses
+            columnNames: company_alias, name, address
+            constraintName: uk_warehouses_company_name_address
+        - createIndex:
+            tableName: racks
+            indexName: idx_racks_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: shelves
+            indexName: idx_shelves_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: shelf_stock
+            indexName: idx_shelf_stock_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: devices
+            indexName: idx_devices_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: image_events
+            indexName: idx_image_events_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: recognition_results
+            indexName: idx_recognition_results_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: stock_movements
+            indexName: idx_stock_movements_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: demand_plans
+            indexName: idx_demand_plans_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: replenishment_recommendations
+            indexName: idx_replenishment_recommendations_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: purchase_orders
+            indexName: idx_purchase_orders_company_alias
+            columns:
+              - column:
+                  name: company_alias
+        - createIndex:
+            tableName: users
+            indexName: idx_users_company_alias
+            columns:
+              - column:
+                  name: company_alias

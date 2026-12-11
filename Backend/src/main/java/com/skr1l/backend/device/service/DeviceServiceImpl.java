@@ -37,7 +37,7 @@ public class DeviceServiceImpl implements DeviceService {
 
         Objects.requireNonNull(dto, "dto is null");
 
-        if (deviceRepository.existsByDeviceKey(dto.deviceKey())) {
+        if (deviceRepository.existsByDeviceKeyInAnyCompany(dto.deviceKey())) {
             throw new DeviceAlreadyExistsException(
                     "Device with key " + dto.deviceKey() + " already exists");
         }
@@ -91,7 +91,7 @@ public class DeviceServiceImpl implements DeviceService {
 
         Device device = getDeviceEntityById(id);
 
-        if (deviceRepository.existsByDeviceKeyAndIdNot(dto.deviceKey(), id)) {
+        if (deviceRepository.existsByDeviceKeyInAnyCompanyAndIdNot(dto.deviceKey(), id)) {
             throw new DeviceAlreadyExistsException(
                     "Device with key " + dto.deviceKey() + " already exists");
         }
