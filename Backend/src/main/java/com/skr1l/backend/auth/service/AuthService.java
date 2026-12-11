@@ -3,7 +3,7 @@ package com.skr1l.backend.auth.service;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.skr1l.backend.auth.dto.LoginRequestDto;
-import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.config.keycloak.KeycloakProperties;
 import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
 import com.skr1l.backend.user.dto.UserRequestDTO;
 import com.skr1l.backend.user.enums.UserStatus;

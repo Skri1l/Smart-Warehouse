@@ -2,7 +2,7 @@ package com.skr1l.backend.auth;
 
 import com.skr1l.backend.auth.dto.LoginRequestDto;
 import com.skr1l.backend.auth.service.AuthService;
-import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.config.keycloak.KeycloakProperties;
 import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
 import com.skr1l.backend.user.dto.UserRequestDTO;
 import com.skr1l.backend.user.User;

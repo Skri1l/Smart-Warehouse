@@ -1,4 +1,4 @@
-package com.skr1l.backend.config;
+package com.skr1l.backend.config.keycloak;
 
 import com.skr1l.backend.user.enums.UserRole;
 import org.springframework.core.convert.converter.Converter;
