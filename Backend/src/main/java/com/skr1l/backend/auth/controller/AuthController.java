@@ -3,6 +3,7 @@ package com.skr1l.backend.auth.controller;
 import com.skr1l.backend.auth.dto.CurrentUserDto;
 import com.skr1l.backend.auth.dto.LoginRequestDto;
 import com.skr1l.backend.auth.dto.LoginResponseDto;
+import com.skr1l.backend.auth.dto.RegisterRequestDto;
 import com.skr1l.backend.auth.service.AuthService;
 import com.skr1l.backend.auth.session.CurrentUserMapper;
 import com.skr1l.backend.auth.session.SessionCookie;
@@ -84,12 +85,13 @@ public class AuthController {
       .build();
   }
 
-  @Operation(summary = "Register a new user")
+  @Operation(summary = "Register a new user in a company",
+    description = "The user joins the company without a role and gets access after the company admin assigns one")
   @ApiResponse(responseCode = "201", description = "User registered")
-  @ApiResponse(responseCode = "400", description = "Invalid request data")
+  @ApiResponse(responseCode = "400", description = "Invalid request data or unknown company")
   @ApiResponse(responseCode = "409", description = "E-mail or username is already taken")
   @PostMapping("/register")
-  public ResponseEntity<String> register(@Valid @RequestBody UserRequestDTO credentials) {
+  public ResponseEntity<String> register(@Valid @RequestBody RegisterRequestDto credentials) {
 
     return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(credentials));
   }

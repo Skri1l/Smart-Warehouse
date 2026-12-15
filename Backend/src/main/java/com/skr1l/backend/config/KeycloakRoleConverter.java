@@ -1,5 +1,6 @@
 package com.skr1l.backend.config;
 
+import com.skr1l.backend.company.CompanyClaims;
 import com.skr1l.backend.user.enums.UserRole;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.core.GrantedAuthority;
@@ -21,6 +22,10 @@ public class KeycloakRoleConverter implements Converter<Jwt, Collection<GrantedA
 
   @Override
   public Collection<GrantedAuthority> convert(Jwt jwt) {
+    if (CompanyClaims.companyOf(jwt).isEmpty()) {
+      return List.of();
+    }
+
     Object realmAccess = jwt.getClaim("realm_access");
     if (!(realmAccess instanceof Map<?, ?> access) || !(access.get("roles") instanceof Collection<?> roles)) {
       return List.of();

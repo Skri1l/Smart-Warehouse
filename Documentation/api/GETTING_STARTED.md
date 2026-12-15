@@ -47,16 +47,18 @@ curl -s http://localhost:8080/v3/api-docs | head -c 80
 
 Every endpoint except `POST /auth/register` and `POST /auth/login` needs a JWT access token. Without it the backend answers `401` with an empty body.
 
-**Register a user** (the user is created in Keycloak and gets the role `WORKER`):
+**Register a user** in a company (the user joins the Keycloak organization `mcdonalds` without a role):
 
 ```bash
 curl -X POST http://localhost:8080/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email": "anna@example.com", "username": "anna", "password": "S3cure-passw0rd"}'
+  -d '{"email": "anna@example.com", "username": "anna", "password": "S3cure-passw0rd", "companyAlias": "mcdonalds"}'
 # 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77 (the user ID in Keycloak)
 ```
 
-The local Keycloak realm also has ready users `worker`, `manager` and `admin` (the password is the same as the user name); `manager` and `admin` can call `/planning/**`.
+Until the company admin gives Anna a role (`PUT /company/members/{userId}/role` with `{"role": "WORKER"}`), her token is accepted but every call answers `403`. Each company sees only its own data.
+
+The local Keycloak realm also has ready users `worker`, `manager` and `admin` in `mcdonalds` and `kfc_admin` in `kfc` (the password is the same as the user name); `manager` and `admin` can call `/planning/**`. For the examples below, sign in as `admin` or approve Anna first.
 
 **Sign in** and keep the token in a shell variable:
 
