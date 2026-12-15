@@ -49,7 +49,6 @@ public class AuthController {
   @ApiResponse(responseCode = "200", description = "Signed in; `Set-Cookie: SW_SESSION=...`")
   @ApiResponse(responseCode = "400", description = "Username or password is blank")
   @ApiResponse(responseCode = "401", description = "Wrong username or password, or the user is blocked")
-  @ApiResponse(responseCode = "403", description = "The user has no Smart Warehouse role")
   @ApiResponse(responseCode = "503", description = "Identity provider is unavailable")
   @PostMapping("/login")
   public ResponseEntity<LoginResponseDto> login(

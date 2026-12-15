@@ -114,6 +114,38 @@ class AuthServiceTest {
       .andExpect(method(HttpMethod.POST))
       .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("Authorization", "Bearer svc-token"))
       .andRespond(withCreatedEntity(URI.create(USERS_URI + "/abc-123")));
+    server.expect(requestTo(USERS_URI + "/abc-123/role-mappings/realm/available"))
+      .andExpect(method(HttpMethod.GET))
+      .andRespond(withSuccess(
+        "[{\"id\":\"r-1\",\"name\":\"MANAGER\"},{\"id\":\"r-2\",\"name\":\"WORKER\"}]", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(USERS_URI + "/abc-123/role-mappings/realm"))
+      .andExpect(method(HttpMethod.POST))
+      .andExpect(content().json("[{\"id\":\"r-2\",\"name\":\"WORKER\"}]"))
+      .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+    assertEquals("abc-123", authService.register(new UserRequestDTO("w@example.com", "worker", "password")));
+    server.verify();
+  }
+
+  @Test
+  void registerShouldSucceedWhenTheRoleCannotBeAssigned() {
+    server.expect(requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"svc-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(USERS_URI)).andRespond(withCreatedEntity(URI.create(USERS_URI + "/abc-123")));
+    server.expect(requestTo(USERS_URI + "/abc-123/role-mappings/realm/available"))
+      .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+    assertEquals("abc-123", authService.register(new UserRequestDTO("w@example.com", "worker", "password")));
+    server.verify();
+  }
+
+  @Test
+  void registerShouldSkipTheRoleWhenTheRealmHasNone() {
+    server.expect(requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"svc-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(USERS_URI)).andRespond(withCreatedEntity(URI.create(USERS_URI + "/abc-123")));
+    server.expect(requestTo(USERS_URI + "/abc-123/role-mappings/realm/available"))
+      .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
     assertEquals("abc-123", authService.register(new UserRequestDTO("w@example.com", "worker", "password")));
     server.verify();

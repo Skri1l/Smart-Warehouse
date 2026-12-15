@@ -4,7 +4,7 @@ Authentication and roles are handled by Keycloak (realm `smart-warehouse`). The 
 
 | Part | How it works |
 |---|---|
-| Users and roles | Keycloak realm roles `ADMIN`, `MANAGER`, `WORKER`. New self-registered users get `WORKER` |
+| Users and roles | Keycloak realm roles `ADMIN`, `MANAGER`, `WORKER`. `POST /auth/register` assigns `WORKER` explicitly: after a JSON import the realm's default roles do not contain it. A signed-in user with none of the three roles is treated as `WORKER`, which matches what the backend already allows any signed-in user |
 | `POST /auth/login` | The Backend exchanges username and password for a Keycloak token (password grant, client `smart-warehouse-backend`). It returns the user (`id`, `username`, `email`, `role`) with the token as `accessToken`, and puts the same token into the HttpOnly cookie `SW_SESSION` (SameSite=Strict, Secure over HTTPS, lives as long as the token) |
 | Web UI session | The browser sends `SW_SESSION` by itself, so the UI never handles the token (ADR-0012). The Backend reads the token from `Authorization: Bearer` first, then from the cookie. `GET /auth/me` returns the signed-in user, `POST /auth/logout` expires the cookie |
 | Token validation | Signature via the realm JWKS, issuer from `KEYCLOAK_ISSUER_URI`, roles from `realm_access.roles` |

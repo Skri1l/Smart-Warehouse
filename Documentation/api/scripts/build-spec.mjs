@@ -335,7 +335,7 @@ const SCHEMA_DOCS = {
             accessToken: 'JWT to send as `Authorization: Bearer <accessToken>`. Expires after 15 minutes.',
             expiresIn: 'Seconds until the token and the session cookie expire.',
             id: 'Keycloak user ID.',
-            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`.',
+            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them is `WORKER`.',
         },
     },
     CurrentUserDto: {
@@ -343,7 +343,7 @@ const SCHEMA_DOCS = {
         fields: {
             id: 'Keycloak user ID.',
             email: 'Absent when the Keycloak user has no e-mail.',
-            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`.',
+            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them is `WORKER`.',
         },
     },
     UserResponseDTO: {
@@ -447,7 +447,6 @@ curl -X POST http://localhost:8080/auth/login \
             401: 'Wrong username or password, or the user is `BLOCKED`. Empty body.',
         },
         responses: {
-            403: errorBody(403, 'User has no Smart Warehouse role'),
             503: errorBody(503, 'Identity provider is unavailable'),
         },
     },

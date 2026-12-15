@@ -2469,15 +2469,6 @@ paths:
                 path: /auth/login
         "401":
           description: Wrong username or password, or the user is `BLOCKED`. Empty body.
-        "403":
-          description: The user has no Smart Warehouse role
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                status: 403
-                message: User has no Smart Warehouse role
         "503":
           description: Identity provider is unavailable
           content:
@@ -5896,7 +5887,7 @@ components:
             - ADMIN
             - WORKER
             - MANAGER
-          description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`."
+          description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them is `WORKER`."
       example:
         accessToken: eyJraWQiOiJWQS1PU2V5cllrU2N0bVJobzZKVlBrWHl5UExQQnZMaExRRnlHS1NNVTZNIiwiYWxnIjoiSFMyNTYifQ.eyJpc3MiOiJzbWFydC13YXJlaG91c2UiLCJzdWIiOiJhbm5hIiwiZXhwIjoxNzk1NTQ3MTI3LCJpYXQiOjE3OTU1NDYyMjcsInJvbGVzIjpbIlJPTEVfV09SS0VSIl19.signature
         expiresIn: 899
@@ -6079,7 +6070,7 @@ components:
             - ADMIN
             - WORKER
             - MANAGER
-          description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`."
+          description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them is `WORKER`."
       example:
         id: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
         username: anna

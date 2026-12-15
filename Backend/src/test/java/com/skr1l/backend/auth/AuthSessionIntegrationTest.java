@@ -111,6 +111,17 @@ class AuthSessionIntegrationTest {
   }
 
   @Test
+  void userWithoutAnAppRoleShouldBeAWorker() throws Exception {
+    when(jwtDecoder.decode("plain-token"))
+      .thenReturn(jwt("plain-token", "root", List.of("default-roles-smart-warehouse", "offline_access")));
+
+    mockMvc.perform(get("/auth/me").cookie(new Cookie(SessionCookie.NAME, "plain-token")))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.username").value("root"))
+      .andExpect(jsonPath("$.role").value("WORKER"));
+  }
+
+  @Test
   void meShouldRejectAnonymousUser() throws Exception {
     mockMvc.perform(get("/auth/me"))
       .andExpect(status().isUnauthorized());

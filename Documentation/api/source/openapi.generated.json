@@ -2398,16 +2398,6 @@
               }
             }
           },
-          "403": {
-            "description": "The user has no Smart Warehouse role",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/LoginResponseDto"
-                }
-              }
-            }
-          },
           "503": {
             "description": "Identity provider is unavailable",
             "content": {

@@ -3,11 +3,9 @@ package com.skr1l.backend.auth.session;
 import com.skr1l.backend.auth.dto.CurrentUserDto;
 import com.skr1l.backend.config.KeycloakRoleConverter;
 import com.skr1l.backend.user.enums.UserRole;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Set;
@@ -17,7 +15,10 @@ import java.util.stream.Collectors;
 @Component
 public class CurrentUserMapper {
 
-  /** Highest role first: a user with several roles is shown with the strongest one. */
+  /**
+   * Highest role first: a user with several roles is shown with the strongest one. A user with
+   * none of them is a worker: the backend lets any signed-in user do what a worker does.
+   */
   private static final List<UserRole> ROLE_PRIORITY = List.of(UserRole.ADMIN, UserRole.MANAGER, UserRole.WORKER);
 
   private final KeycloakRoleConverter roleConverter = new KeycloakRoleConverter();
@@ -29,7 +30,7 @@ public class CurrentUserMapper {
     UserRole role = ROLE_PRIORITY.stream()
       .filter(candidate -> authorities.contains("ROLE_" + candidate.name()))
       .findFirst()
-      .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "User has no Smart Warehouse role"));
+      .orElse(UserRole.WORKER);
 
     return new CurrentUserDto(
       jwt.getSubject(),
