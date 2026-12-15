@@ -20,7 +20,7 @@ info:
     |---|---|
     | Base URL | `http://localhost:8080` when run locally. All paths start at the root (no `/api/v1` prefix yet). |
     | Format | JSON (`application/json`) in and out; camera photos are `multipart/form-data`. |
-    | Authentication | JWT bearer token issued by Keycloak. Get it from `POST /auth/login` (the backend exchanges the credentials with Keycloak; public, as is `POST /auth/register`) and send `Authorization: Bearer <token>` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. |
+    | Authentication | JWT bearer token issued by Keycloak. Get it from `POST /auth/login` (the backend exchanges the credentials with Keycloak; public, as are `POST /auth/register` and `POST /auth/logout`) and send `Authorization: Bearer <token>` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. The web UI uses the HttpOnly cookie `SW_SESSION` that `POST /auth/login` sets instead of the header (ADR-0012). |
     | Roles | The token carries the user's Keycloak realm roles (`WORKER`, `MANAGER`, `ADMIN`). `/planning/**` is limited to `MANAGER` and `ADMIN` (403 otherwise); every other endpoint accepts any signed-in user. |
     | Create | `POST` returns **201** and the new resource **ID as a bare number** (e.g. `7`), not the object. Fetch it with `GET /{resource}/{id}`. |
     | Update / delete | `PUT` replaces the whole resource and returns it (**200**); `DELETE` and status actions (`PATCH …/activate`) return **204** with no body. |
@@ -60,7 +60,7 @@ security:
   - bearerAuth: []
 tags:
   - name: Authentication
-    description: "Sign in to get a Keycloak JWT access token, or register a new user (created in Keycloak). These two endpoints are public; every other endpoint needs `Authorization: Bearer <token>`."
+    description: "Sign in to get a Keycloak JWT access token, or register a new user (created in Keycloak). Sign-in, registration and sign-out are public; every other endpoint needs `Authorization: Bearer <token>` or the web UI's session cookie `SW_SESSION`."
   - name: Warehouses
     description: Warehouses (sites). Unique by name + address.
   - name: Racks
@@ -2415,11 +2415,32 @@ paths:
                 message: User with that username or email already exists
       security: []
       description: Creates a user in Keycloak with the realm role `WORKER` and returns its Keycloak ID. Then sign in with `POST /auth/login`. E-mail and username must be unique.
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Sign out
+      description: "Ends the web UI session: expires the `SW_SESSION` cookie. Public and idempotent. The Keycloak token itself stays valid until it expires; API clients simply drop it."
+      operationId: logout
+      responses:
+        "204":
+          description: Signed out
+      security: []
   /auth/login:
     post:
       tags:
         - Authentication
-      summary: Sign in and get an access token
+      summary: Sign in
+      description: |-
+        Checks the username and password and returns the user with a JWT access token valid for 15 minutes.
+        Send it as `Authorization: Bearer <accessToken>` with every other request.
+
+        The response also sets the session cookie of the web UI: `SW_SESSION=<token>; HttpOnly; SameSite=Strict; Path=/`,
+        plus `Secure` over HTTPS. Browsers send it on their own, so the UI never handles the token.
+
+        ```bash
+        curl -X POST http://localhost:8080/auth/login   -H "Content-Type: application/json"   -d '{"username":"anna","password":"S3cure-passw0rd"}'
+        ```
       operationId: login
       requestBody:
         content:
@@ -2429,7 +2450,7 @@ paths:
         required: true
       responses:
         "200":
-          description: Signed in
+          description: "Signed in; `Set-Cookie: SW_SESSION=...`"
           content:
             application/json:
               schema:
@@ -2448,14 +2469,25 @@ paths:
                 path: /auth/login
         "401":
           description: Wrong username or password, or the user is `BLOCKED`. Empty body.
+        "403":
+          description: The user has no Smart Warehouse role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 403
+                message: User has no Smart Warehouse role
+        "503":
+          description: Identity provider is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 503
+                message: Identity provider is unavailable
       security: []
-      description: |-
-        Checks the username and password and returns a JWT access token valid for 15 minutes.
-        Send it as `Authorization: Bearer <accessToken>` with every other request.
-
-        ```bash
-        curl -X POST http://localhost:8080/auth/login   -H "Content-Type: application/json"   -d '{"username":"anna","password":"S3cure-passw0rd"}'
-        ```
   /users/{id}/unblock:
     patch:
       tags:
@@ -5261,6 +5293,29 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Current user
+      description: Who is signed in, read from the session cookie `SW_SESSION` or the bearer token. The web UI calls it on start to restore the session after a reload.
+      operationId: me
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserDto"
+        "401":
+          description: No session, or it has expired
+          headers:
+            WWW-Authenticate:
+              description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+      security:
+        - bearerAuth: []
 components:
   schemas:
     WarehouseRequestDTO:
@@ -5824,8 +5879,31 @@ components:
         accessToken:
           type: string
           description: "JWT to send as `Authorization: Bearer <accessToken>`. Expires after 15 minutes."
+        expiresIn:
+          type: integer
+          format: int64
+          description: Seconds until the token and the session cookie expire.
+        id:
+          type: string
+          description: Keycloak user ID.
+        username:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum:
+            - ADMIN
+            - WORKER
+            - MANAGER
+          description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`."
       example:
         accessToken: eyJraWQiOiJWQS1PU2V5cllrU2N0bVJobzZKVlBrWHl5UExQQnZMaExRRnlHS1NNVTZNIiwiYWxnIjoiSFMyNTYifQ.eyJpc3MiOiJzbWFydC13YXJlaG91c2UiLCJzdWIiOiJhbm5hIiwiZXhwIjoxNzk1NTQ3MTI3LCJpYXQiOjE3OTU1NDYyMjcsInJvbGVzIjpbIlJPTEVfV09SS0VSIl19.signature
+        expiresIn: 899
+        id: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
+        username: anna
+        email: anna@example.com
+        role: WORKER
     ProductStockResponseDto:
       type: object
       properties:
@@ -5984,6 +6062,29 @@ components:
         capturedAt: 2026-11-23T10:15:00
         receivedAt: 2026-11-23T10:15:02
         processingStatus: PROCESSED
+    CurrentUserDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Keycloak user ID.
+        username:
+          type: string
+        email:
+          type: string
+          description: Absent when the Keycloak user has no e-mail.
+        role:
+          type: string
+          enum:
+            - ADMIN
+            - WORKER
+            - MANAGER
+          description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`."
+      example:
+        id: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
+        username: anna
+        email: anna@example.com
+        role: WORKER
     ErrorResponse:
       type: object
       description: Business error produced by `GlobalExceptionHandler`.
@@ -6036,6 +6137,7 @@ components:
       type: http
       description: |-
         JWT access token from `POST /auth/login`, sent as `Authorization: Bearer <token>`.
+        The web UI sends the same token in the HttpOnly session cookie `SW_SESSION` instead.
         Signed with HS256, issuer `smart-warehouse`, valid for 15 minutes. Claims: `sub` (username),
         `roles` (e.g. `["ROLE_WORKER"]`), `iat`, `exp`.
       scheme: bearer

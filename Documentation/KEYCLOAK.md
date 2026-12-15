@@ -5,7 +5,8 @@ Authentication and roles are handled by Keycloak (realm `smart-warehouse`). The 
 | Part | How it works |
 |---|---|
 | Users and roles | Keycloak realm roles `ADMIN`, `MANAGER`, `WORKER`. New self-registered users get `WORKER` |
-| `POST /auth/login` | The Backend exchanges username and password for a Keycloak token (password grant, client `smart-warehouse-backend`) and returns it as `accessToken`. The Frontend contract is unchanged |
+| `POST /auth/login` | The Backend exchanges username and password for a Keycloak token (password grant, client `smart-warehouse-backend`). It returns the user (`id`, `username`, `email`, `role`) with the token as `accessToken`, and puts the same token into the HttpOnly cookie `SW_SESSION` (SameSite=Strict, Secure over HTTPS, lives as long as the token) |
+| Web UI session | The browser sends `SW_SESSION` by itself, so the UI never handles the token (ADR-0012). The Backend reads the token from `Authorization: Bearer` first, then from the cookie. `GET /auth/me` returns the signed-in user, `POST /auth/logout` expires the cookie |
 | Token validation | Signature via the realm JWKS, issuer from `KEYCLOAK_ISSUER_URI`, roles from `realm_access.roles` |
 | Planning service | Client `smart-warehouse-planning` with a service account that has the `MANAGER` role (client credentials grant) |
 | Blocked users | `POST /auth/login` still rejects users with status `BLOCKED` in the local `users` table. Disable the user in Keycloak to block direct tokens too |

@@ -5,7 +5,8 @@
  * Dates are ISO strings (`LocalDate` = `YYYY-MM-DD`, `LocalDateTime` = `YYYY-MM-DDTHH:mm:ss`).
  *
  * @typedef {'ADMIN' | 'MANAGER' | 'WORKER'} UserRole
- * @typedef {{ id: number, username: string, email: string, role: UserRole }} CurrentUser
+ * @typedef {{ id: string | number, username: string, email: string | null, role: UserRole }} CurrentUser
+ *   `id` is the Keycloak user ID (a UUID string) from the backend, a number in the mock.
  * @typedef {{ id: number, sku: string, name: string, description: string | null }} Product
  * @typedef {{ id: number, name: string, address: string }} Warehouse
  * @typedef {{ id: number, label: string, warehouseId: number }} Rack
