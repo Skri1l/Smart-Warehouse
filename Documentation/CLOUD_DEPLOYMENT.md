@@ -120,7 +120,7 @@ Takes about 30 minutes, mostly waiting for RDS and the first image build. You ne
 3. **Create the GitHub environment.** *Settings → Environments → New environment* `production`. Under *Deployment branches and tags*, choose *Selected branches and tags* and add `main`. The AWS role trusts only jobs in this environment, so this rule decides which branches can deploy. To test a deployment from a feature branch, add that branch temporarily.
 4. **Deploy.** *Actions → Deploy to AWS → Run workflow* on `main`, or merge to `main`. The first run takes about 20–25 minutes because of the vision image. Later runs reuse the ECR layer cache.
 5. **Open the URL.** The `production` environment and the stack output `AppUrl` show `https://<ip-with-dashes>.sslip.io`. The certificate is issued on the first request, which takes a few seconds.
-6. **Create the first user.** Open `<AppUrl>/docs`, call `POST /auth/register`, then `POST /auth/login`, press *Authorize* and paste the `accessToken`. Shelves are pointed at `<AppUrl>/api/v1` with their device key ([Device/USER_GUIDE.md](../Device/USER_GUIDE.md)).
+6. **Create the first user.** Each company starts with an organization and an `ADMIN` user created in Keycloak ([KEYCLOAK.md](KEYCLOAK.md)). Workers call `POST /auth/register` with the company alias and wait until that admin assigns a role. Open `<AppUrl>/docs`, call `POST /auth/login`, press *Authorize* and paste the `accessToken`. Shelves are pointed at `<AppUrl>/api/v1` with their device key ([Device/USER_GUIDE.md](../Device/USER_GUIDE.md)).
 
 To redeploy manually or roll back, run the workflow on the wanted commit. Alternatively, open a Session Manager shell on the instance and run:
 
@@ -165,7 +165,7 @@ To save credits outside the review window, stop the EC2 instance and the RDS dat
 
 ## Known limitations
 
-- One instance, no load balancer or autoscaling: diploma-scale load and one company ([ADR-0011](adr/0011-hosted-server-deployment.md)).
+- One instance, no load balancer or autoscaling: diploma-scale load; companies are isolated in one database by `company_alias` ([ADR-0011](adr/0011-hosted-server-deployment.md)).
 - If the instance is down, shelves keep photos in their outbox ([ADR-0009](adr/0009-device-transport-http-with-outbox.md)) and upload them later.
-- `POST /auth/register` is open, so anyone can create an account on the public URL. Restricting it is tracked separately.
+- `POST /auth/register` is open, but a new account gets no role and sees no data until the admin of its company approves it.
 - The web UI's sign-in form does not work against the deployed backend yet. The UI expects cookie sessions and `GET /auth/me`, but the backend issues JWT bearer tokens. Until the two are aligned, use the API through Swagger UI.

@@ -1,0 +1,71 @@
+package com.skr1l.planning.controller;
+
+import com.skr1l.planning.dto.PlanningRunDto;
+import com.skr1l.planning.excel.ExcelOrderReader;
+import com.skr1l.planning.exception.GlobalExceptionHandler;
+import com.skr1l.planning.service.PlanningService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class PlanningControllerTest {
+
+  private final ExcelOrderReader reader = mock(ExcelOrderReader.class);
+  private final PlanningService planningService = mock(PlanningService.class);
+
+  private MockMvc mockMvc;
+
+  @BeforeEach
+  void setUp() {
+    mockMvc = MockMvcBuilders.standaloneSetup(new PlanningController(reader, planningService))
+      .setControllerAdvice(new GlobalExceptionHandler())
+      .build();
+  }
+
+  @Test
+  void rejectsRequestWithoutToken() throws Exception {
+    mockMvc.perform(multipart("/planning").file(file()))
+      .andExpect(status().isUnauthorized());
+
+    verify(planningService, never()).run(any(), anyBoolean(), any());
+  }
+
+  @Test
+  void rejectsNonBearerAuthorization() throws Exception {
+    mockMvc.perform(multipart("/planning").file(file()).header("Authorization", "Basic dXNlcjpwdw=="))
+      .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void passesTheUserTokenToThePlanning() throws Exception {
+    when(reader.read(any())).thenReturn(List.of());
+    when(planningService.run(any(), eq(true), eq("Bearer user-token")))
+      .thenReturn(new PlanningRunDto(LocalDate.now(), LocalDate.now(), false, List.of(), List.of(), List.of(), null));
+
+    mockMvc.perform(multipart("/planning").file(file()).param("dryRun", "true")
+        .header("Authorization", "Bearer user-token"))
+      .andExpect(status().isOk());
+
+    verify(planningService).run(any(), eq(true), eq("Bearer user-token"));
+  }
+
+  private MockMultipartFile file() {
+    return new MockMultipartFile("file", "orders.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", new byte[] {1, 2, 3});
+  }
+}
