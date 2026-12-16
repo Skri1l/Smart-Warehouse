@@ -33,11 +33,11 @@ public class UserServiceImpl implements UserService {
         log.info("createUser");
         Objects.requireNonNull(userDto, "userDto is null");
 
-        if (userRepository.existsByEmail(userDto.email())) {
+        if (userRepository.existsByEmailInAnyCompany(userDto.email())) {
             throw new UserAlreadyExistsException("User with that email already exists");
         }
 
-        if (userRepository.existsByUsername(userDto.username())) {
+        if (userRepository.existsByUsernameInAnyCompany(userDto.username())) {
             throw new UserAlreadyExistsException("User with that username already exists");
         }
 
@@ -102,12 +102,12 @@ public class UserServiceImpl implements UserService {
 
         User user = getUserEntityById(id);
 
-        if (userRepository.existsByUsername(userDto.username())
+        if (userRepository.existsByUsernameInAnyCompany(userDto.username())
                 && !user.getUsername().equals(userDto.username())) {
             throw new UserAlreadyExistsException("User with that username already exists");
         }
 
-        if (userRepository.existsByEmail(userDto.email())
+        if (userRepository.existsByEmailInAnyCompany(userDto.email())
                 && !user.getEmail().equals(userDto.email())) {
             throw new UserAlreadyExistsException("User with that email already exists");
         }
