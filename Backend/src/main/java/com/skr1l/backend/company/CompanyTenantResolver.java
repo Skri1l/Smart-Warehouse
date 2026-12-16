@@ -12,6 +12,8 @@ public class CompanyTenantResolver implements CurrentTenantIdentifierResolver<St
   public static final String NO_COMPANY = "__no_company__";
   public static final String SYSTEM = "__system__";
 
+  private static final ThreadLocal<String> COMPANY_CONTEXT = new ThreadLocal<>();
+
   private static final ThreadLocal<Boolean> SYSTEM_MODE = ThreadLocal.withInitial(() -> false);
 
   @Override
@@ -19,7 +21,14 @@ public class CompanyTenantResolver implements CurrentTenantIdentifierResolver<St
     if (SYSTEM_MODE.get()) {
       return SYSTEM;
     }
+
+    String companyAlias = COMPANY_CONTEXT.get();
+    if (companyAlias != null) {
+      return companyAlias;
+    }
+
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
     if (authentication instanceof JwtAuthenticationToken token) {
       return CompanyClaims.companyOf(token.getToken()).orElse(NO_COMPANY);
     }
@@ -43,6 +52,25 @@ public class CompanyTenantResolver implements CurrentTenantIdentifierResolver<St
       return action.get();
     } finally {
       SYSTEM_MODE.set(previous);
+    }
+  }
+
+  public static <T> T asCompany(String companyAlias, Supplier<T> action) {
+
+    if (companyAlias == null || companyAlias.isBlank()
+      || SYSTEM.equals(companyAlias) || NO_COMPANY.equals(companyAlias)){
+      throw new IllegalArgumentException("You have no company");
+    }
+    String previous = COMPANY_CONTEXT.get();
+    COMPANY_CONTEXT.set(companyAlias);
+    try {
+      return action.get();
+    } finally {
+      if (previous == null){
+        COMPANY_CONTEXT.remove();
+      }else{
+        COMPANY_CONTEXT.set(previous);
+      }
     }
   }
 }

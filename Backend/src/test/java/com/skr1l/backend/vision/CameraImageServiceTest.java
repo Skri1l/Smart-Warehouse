@@ -16,12 +16,10 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -55,13 +53,8 @@ class CameraImageServiceTest {
   void setUp() {
     imageDirectory = tempDirectory.resolve("images");
 
-    service = new CameraImageService(
-      visionClient,
-      cameraStockService,
-      deviceRepository,
-      imageDirectory.toString(),
-      DataSize.ofMegabytes(5)
-    );
+    service = new CameraImageService(visionClient, cameraStockService, deviceRepository,
+      imageDirectory.toString(), DataSize.ofMegabytes(5));
 
     file = new MockMultipartFile(
       "file",
