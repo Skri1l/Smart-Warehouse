@@ -78,6 +78,7 @@ Useful flags:
 | `--auto [--interval 5]` | Every shelf sends on its own timer until its photos run out (unattended demo) |
 | `--base-url http://host:8080` | Point at another backend (e.g. the cloud deployment, `https://<host>/api/v1`) without editing the scenario |
 | `--only A2 B1` | Emulate a subset of shelves |
+| `--shelf-id N --device-key KEY` | Retarget the single emulated shelf, e.g. to a shelf and camera created in the web UI |
 | `--no-register` | Fail on unknown device keys instead of creating them with `POST /devices` |
 | `--reset-outbox` | Drop frames left undelivered by a previous run |
 | `--webcam [N]` | Every shelf photographs with webcam N (default 0) instead of replaying its frames |

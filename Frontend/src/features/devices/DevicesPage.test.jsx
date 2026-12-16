@@ -14,6 +14,7 @@ async function openRegisterDialog() {
 describe('DevicesPage', () => {
   it('rejects an invalid device key without calling the server', async () => {
     const { user, dialog } = await openRegisterDialog();
+    await user.clear(within(dialog).getByLabelText('Device key'));
     await user.type(within(dialog).getByLabelText('Device key'), 'X!');
     await user.click(screen.getByRole('button', { name: 'Register' }));
     expect(
@@ -22,17 +23,28 @@ describe('DevicesPage', () => {
     expect(within(dialog).getByLabelText('Device key')).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('registers a camera on the free shelf and lists it', async () => {
+  it('suggests a key from the shelf label', async () => {
+    const { dialog } = await openRegisterDialog();
+    expect(within(dialog).getByLabelText('Device key').value).toMatch(/^shelf-[a-z0-9-]+-cam$/);
+  });
+
+  it('registers a camera, shows how to start the agent and lists it', async () => {
     const { user, dialog } = await openRegisterDialog();
+    await user.clear(within(dialog).getByLabelText('Device key'));
     await user.type(within(dialog).getByLabelText('Device key'), 'shelf-new-cam');
     await user.click(screen.getByRole('button', { name: 'Register' }));
-    expect(await screen.findByText('shelf-new-cam')).toBeInTheDocument();
+    const done = await screen.findByRole('dialog', { name: 'Camera registered' });
+    expect(within(done).getByText(/--device-key shelf-new-cam/)).toBeInTheDocument();
+    expect(within(done).getByText(/SW_DEVICE_KEY=shelf-new-cam/)).toBeInTheDocument();
+    await user.click(within(done).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('shelf-new-cam')).toBeInTheDocument();
   });
 
   it('keeps the dialog open and shows the server error on a duplicate key', async () => {
     const { user, dialog } = await openRegisterDialog();
     const existingKey = (await screen.findAllByText(/^shelf-.+-cam$/))[0].textContent;
+    await user.clear(within(dialog).getByLabelText('Device key'));
     await user.type(within(dialog).getByLabelText('Device key'), existingKey);
     await user.click(screen.getByRole('button', { name: 'Register' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/already exists/);

@@ -1,5 +1,5 @@
 import { HttpResponse, delay, http } from 'msw';
-import { MOCK_USERS, applyStockChange, db, nextId } from './db.js';
+import { MOCK_USERS, applyStockChange, db, nextId, toLocalDate, toLocalDateTime } from './db.js';
 
 /*
  * Mock of the backend REST protocol. Every handler mirrors one Spring controller method
@@ -8,6 +8,7 @@ import { MOCK_USERS, applyStockChange, db, nextId } from './db.js';
  */
 
 const API = '/api/v1';
+const PLANNING = '/planning-api';
 const SESSION_COOKIE = 'sw_session';
 
 let latencyMs = 0;
@@ -148,7 +149,7 @@ const productHandlers = [
         description: body.description ?? null,
       });
       return HttpResponse.json(id, { status: 201 });
-    }, ADMINS),
+    }, MANAGERS),
   ),
 ];
 
@@ -166,6 +167,31 @@ const stockHandlers = [
     ),
   ),
   ...readable('/shelf-stock', 'shelfStock', 'Shelf stock'),
+  http.post(
+    `${API}/shelf-stock`,
+    secured(async ({ request }) => {
+      const body = await request.json();
+      if (!(body.quantity > 0) || !body.expirationDate) {
+        return error(400, 'VALIDATION_ERROR', 'Quantity and expiration date are required');
+      }
+      if (!db.shelves.some((row) => row.id === Number(body.shelfId))) {
+        return notFound('Shelf', body.shelfId);
+      }
+      if (!db.products.some((row) => row.id === Number(body.productId))) {
+        return notFound('Product', body.productId);
+      }
+      const id = nextId(db.shelfStock);
+      db.shelfStock.push({
+        id,
+        shelfId: Number(body.shelfId),
+        productId: Number(body.productId),
+        quantity: body.quantity,
+        expirationDate: body.expirationDate,
+        status: 'ACTIVE',
+      });
+      return HttpResponse.json(id, { status: 201 });
+    }),
+  ),
   http.get(
     `${API}/stock-movements/product/:productId`,
     secured(({ params }) =>
@@ -187,6 +213,128 @@ const structureHandlers = [
   ...readable('/warehouses', 'warehouses', 'Warehouse'),
   ...readable('/racks', 'racks', 'Rack'),
   ...readable('/shelves', 'shelves', 'Shelf'),
+  http.post(
+    `${API}/warehouses`,
+    secured(async ({ request }) => {
+      const body = await request.json();
+      if (!body.name || !body.address) {
+        return error(400, 'VALIDATION_ERROR', 'Name and address are required');
+      }
+      const id = nextId(db.warehouses);
+      db.warehouses.push({ id, name: body.name, address: body.address });
+      return HttpResponse.json(id, { status: 201 });
+    }),
+  ),
+  http.post(
+    `${API}/racks/warehouse/:warehouseId`,
+    secured(async ({ params, request }) => {
+      const warehouseId = Number(params.warehouseId);
+      if (!db.warehouses.some((row) => row.id === warehouseId)) {
+        return notFound('Warehouse', warehouseId);
+      }
+      const body = await request.json();
+      if (!body.label) return error(400, 'VALIDATION_ERROR', 'Label is required');
+      const id = nextId(db.racks);
+      db.racks.push({ id, label: body.label, warehouseId });
+      return HttpResponse.json(id, { status: 201 });
+    }),
+  ),
+  http.post(
+    `${API}/shelves`,
+    secured(async ({ request }) => {
+      const body = await request.json();
+      if (!body.label || !(body.capacity > 0)) {
+        return error(400, 'VALIDATION_ERROR', 'Label and a positive capacity are required');
+      }
+      if (!db.racks.some((row) => row.id === Number(body.rackId))) {
+        return notFound('Rack', body.rackId);
+      }
+      const id = nextId(db.shelves);
+      db.shelves.push({
+        id,
+        label: body.label,
+        capacity: body.capacity,
+        status: 'ACTIVE',
+        rackId: Number(body.rackId),
+      });
+      return HttpResponse.json(id, { status: 201 });
+    }),
+  ),
+];
+
+/**
+ * Planning service (`POST /planning-api/planning`). The mock does not read the Excel file: it
+ * plans a top-up to half the shelf capacity for every product below that, needed in 3 days.
+ */
+const planningHandlers = [
+  http.post(
+    `${PLANNING}/planning`,
+    secured(async ({ request }) => {
+      // Read the raw body: jsdom's FormData reaches the Node test fetch as plain text, so the
+      // mock cannot rely on request.formData(). A browser sends real multipart.
+      const body = await request.text();
+      if (!body) {
+        return HttpResponse.json(
+          { status: 400, message: 'The order file is invalid', details: ['The file is empty'] },
+          { status: 400 },
+        );
+      }
+      const fileName = /filename="([^"]+)"/.exec(body)?.[1] ?? 'the order file';
+      const dryRun = new URL(request.url).searchParams.get('dryRun') === 'true';
+      const day = (offset) => toLocalDate(new Date(Date.now() + offset * 24 * 3600000));
+      const recommendations = db.products
+        .map((product) => {
+          const rows = db.shelfStock.filter((row) => row.productId === product.id);
+          const stock = rows.reduce((sum, row) => sum + row.quantity, 0);
+          const capacity = rows.reduce(
+            (sum, row) =>
+              sum + (db.shelves.find((shelf) => shelf.id === row.shelfId)?.capacity ?? 0),
+            0,
+          );
+          const target = Math.ceil(capacity / 2);
+          return { product, stock, missing: target - stock };
+        })
+        .filter(({ missing }) => missing > 0)
+        .map(({ product, stock, missing }) => ({
+          sku: product.sku,
+          quantity: missing,
+          orderDate: day(2),
+          requiredBy: day(3),
+          reason: `Short of ${missing} on ${day(3)}: usable stock ${stock} (mock plan from ${fileName}).`,
+        }));
+      let backendResult = null;
+      if (!dryRun) {
+        recommendations.forEach((item) => {
+          const product = db.products.find((row) => row.sku === item.sku);
+          db.recommendations.push({
+            id: nextId(db.recommendations),
+            productId: product.id,
+            recommendedQuantity: item.quantity,
+            requiredBy: item.requiredBy,
+            reason: item.reason,
+            status: 'NEW',
+            createdAt: toLocalDateTime(new Date()),
+          });
+        });
+        backendResult = {
+          created: recommendations.length,
+          updated: 0,
+          skipped: 0,
+          removed: 0,
+          unknownSkus: [],
+        };
+      }
+      return HttpResponse.json({
+        runDate: day(0),
+        horizonEnd: day(7),
+        saved: !dryRun,
+        recommendations,
+        products: [],
+        warnings: [],
+        backendResult,
+      });
+    }, MANAGERS),
+  ),
 ];
 
 const recognitionHandlers = [
@@ -323,4 +471,5 @@ export const handlers = [
   ...recognitionHandlers,
   ...recommendationHandlers,
   ...deviceHandlers,
+  ...planningHandlers,
 ];

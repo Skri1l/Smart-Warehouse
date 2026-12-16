@@ -12,6 +12,11 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api\/v1/, ''),
         headers: { 'X-Forwarded-Prefix': '/api/v1' },
       },
+      // Planning (cd Planning && mvn spring-boot:run), like the /planning-api route in Caddy.
+      '/planning-api': {
+        target: 'http://localhost:8081',
+        rewrite: (path) => path.replace(/^\/planning-api/, ''),
+      },
     },
   },
   test: {

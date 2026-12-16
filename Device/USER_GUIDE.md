@@ -119,6 +119,8 @@ Open Swagger UI: **http://localhost:8080/swagger-ui.html**. Everything below can
 
 ### 4.2 Create the shelves (once per database)
 
+**Easiest: in the web UI.** As a manager or admin open *Shelves → Add shelf*: pick or create the rack (the first rack also creates the warehouse), name the shelf and choose the product on it. As an admin press *Connect camera* on the new shelf: the dialog registers the device and shows the exact emulator command (`--shelf-id`, `--device-key`) and the Raspberry Pi config. The API steps below do the same.
+
 Devices are created by the emulator automatically, but **the shelves they sit on must exist**. Create a warehouse, a rack and as many shelves as the scenario needs. Each `POST` returns the new id in the response body; write the ids down.
 
 | Step | Endpoint | Request body | Returns |
@@ -362,6 +364,7 @@ python -m shelf_agent run --config FILE
 | `--interval N` | Seconds between photos of one shelf in `--auto` (default: `interval_s` from the scenario) |
 | `--base-url URL` | Use another backend, e.g. `http://192.168.1.10:8080`, without editing the scenario |
 | `--only A2 B1` | Emulate only these shelves |
+| `--shelf-id N` / `--device-key KEY` | Put the (only) emulated shelf on backend shelf `N` with this device key, e.g. as shown by *Connect camera* in the web UI. A multi-shelf scenario needs `--only` |
 | `--no-register` | Don't create missing devices; stop with an error instead |
 | `--reset-outbox` | Throw away photos still queued from a previous run |
 | `--webcam [N]` | Every shelf photographs with webcam N (default 0) instead of replaying files |
