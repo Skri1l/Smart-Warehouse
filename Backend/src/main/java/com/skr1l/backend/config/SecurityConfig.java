@@ -1,5 +1,6 @@
 package com.skr1l.backend.config;
 
+import com.skr1l.backend.auth.session.SessionTokenResolver;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -41,7 +42,7 @@ public class SecurityConfig {
         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .authorizeHttpRequests(auth -> auth
         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-        .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register").permitAll()
+        .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/register", "/auth/logout").permitAll()
         .requestMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
         .requestMatchers("/planning/**").hasAnyRole("MANAGER", "ADMIN")
         .requestMatchers("/company/**", "/users/**").hasRole("ADMIN")
@@ -49,6 +50,7 @@ public class SecurityConfig {
       .exceptionHandling(exceptions -> exceptions
         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
       .oauth2ResourceServer(oauth2 -> oauth2
+        .bearerTokenResolver(new SessionTokenResolver())
         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
       .logout(AbstractHttpConfigurer::disable)
       .build();

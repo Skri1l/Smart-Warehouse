@@ -7,9 +7,14 @@ import com.skr1l.backend.auth.dto.RegisterRequestDto;
 import com.skr1l.backend.auth.keycloak.KeycloakAdminClient;
 import com.skr1l.backend.company.CompanyTenantResolver;
 import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
+import com.skr1l.backend.logging.AppLogger;
+import com.skr1l.backend.logging.LoggerFactory;
+import com.skr1l.backend.user.dto.UserRequestDTO;
 import com.skr1l.backend.user.enums.UserStatus;
 import com.skr1l.backend.user.repository.UserRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
@@ -21,6 +26,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AuthService {
+
+  private static final AppLogger log = LoggerFactory.getLogger(AuthService.class);
+  /** Realm role every self-registered user gets. */
+  static final String DEFAULT_ROLE = "WORKER";
 
   private final RestClient restClient;
   private final KeycloakProperties properties;
@@ -73,9 +82,88 @@ public class AuthService {
     return response.accessToken();
   }
 
-  public String register(RegisterRequestDto request) {
-    String organizationId = keycloakAdminClient.findOrganizationId(request.companyAlias())
-      .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown company"));
+  public String register(UserRequestDTO request) {
+    String token = serviceToken();
+
+    Map<String, Object> body = Map.of(
+      "username", request.username(),
+      "email", request.email(),
+      "firstName", request.username(),
+      "lastName", "User",
+      "enabled", true,
+      "emailVerified", true,
+      "credentials", List.of(Map.of("type", "password", "value", request.password(), "temporary", false)));
+
+    try {
+      URI location = restClient.post()
+        .uri(properties.usersUri())
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(body)
+        .retrieve()
+        .toBodilessEntity()
+        .getHeaders()
+        .getLocation();
+
+      if (location == null) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Identity provider returned no user id");
+      }
+      String path = location.getPath();
+      String userId = path.substring(path.lastIndexOf('/') + 1);
+      assignDefaultRole(userId, token);
+      return userId;
+    } catch (HttpClientErrorException exception) {
+      if (exception.getStatusCode().value() == 409) {
+        throw new UserAlreadyExistsException("User with that username or email already exists");
+      }
+      if (exception.getStatusCode().value() == 400) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid user data");
+      }
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Identity provider rejected the request");
+    } catch (RestClientException exception) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity provider is unavailable");
+    }
+  }
+
+  /**
+   * Gives a new user the realm role {@value #DEFAULT_ROLE}. The realm's default roles do not
+   * include it after a JSON import, so it is assigned explicitly. A failure is logged and not
+   * fatal: the user exists, and users without a role are treated as workers (CurrentUserMapper).
+   */
+  private void assignDefaultRole(String userId, String token) {
+    String mappingsUri = properties.usersUri() + "/" + userId + "/role-mappings/realm";
+    try {
+      // The service account may read and map the available roles, but not GET /roles/{name}.
+      List<Map<String, Object>> available = restClient.get()
+        .uri(mappingsUri + "/available")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .retrieve()
+        .body(new ParameterizedTypeReference<>() {
+        });
+      List<Map<String, Object>> role = available == null ? List.of() : available.stream()
+        .filter(candidate -> DEFAULT_ROLE.equals(candidate.get("name")))
+        .toList();
+      if (role.isEmpty()) {
+        log.warn("Realm role " + DEFAULT_ROLE + " is not available for user " + userId);
+        return;
+      }
+      restClient.post()
+        .uri(mappingsUri)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(role)
+        .retrieve()
+        .toBodilessEntity();
+    } catch (RestClientException exception) {
+      log.warn("Could not assign realm role " + DEFAULT_ROLE + " to user " + userId + ": " + exception.getMessage());
+    }
+  }
+
+  private String serviceToken() {
+    MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add("grant_type", "client_credentials");
+    form.add("client_id", properties.clientId());
+    form.add("client_secret", properties.clientSecret());
 
     String userId = keycloakAdminClient.createUser(request.username(), request.email(), request.password());
     try {
