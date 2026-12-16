@@ -73,6 +73,10 @@ public class AuthService {
     return response.accessToken();
   }
 
+  /**
+   * Creates the user in Keycloak and adds it to the company's organization. The user gets no
+   * role: the company admin assigns one (CompanyMemberController) before it sees any data.
+   */
   public String register(RegisterRequestDto request) {
     String organizationId = keycloakAdminClient.findOrganizationId(request.companyAlias())
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown company"));

@@ -4,13 +4,11 @@ Authentication, roles and companies are handled by Keycloak (realm `smart-wareho
 
 | Part | How it works |
 |---|---|
-| Companies | Keycloak Organizations. One organization per company; its alias (`mcdonalds`, `kfc`) is the company id stored in every business table as `company_alias` |
-| Users and roles | Keycloak realm roles `ADMIN`, `MANAGER`, `WORKER`. A user only gets roles in the Backend when the token has exactly one organization |
-| `POST /auth/login` | The Backend exchanges username and password for a Keycloak token (password grant, client `smart-warehouse-backend`) and returns it as `accessToken`. The Frontend contract is unchanged |
-| `POST /auth/register` | Takes `companyAlias`. The user joins that organization with no role and gets `403` everywhere until the company admin assigns a role |
-| `/company/members` | Company admin lists the members of their own organization and assigns or removes roles (`PUT` / `DELETE /company/members/{userId}/role`). Users of other companies answer `404` |
-| Token validation | Signature via the realm JWKS, issuer from `KEYCLOAK_ISSUER_URI`, roles from `realm_access.roles`, company from the `organization` claim |
-| Planning service | `POST /planning` needs the user's own token (`Authorization: Bearer ...`, `MANAGER` or `ADMIN`); Planning forwards it to the Backend, so the plan uses that user's company |
+| Users and roles | Keycloak realm roles `ADMIN`, `MANAGER`, `WORKER`. A user only gets roles in the Backend when the token has exactly one organization. `POST /auth/register` adds the user to a company without a role; until the company admin assigns one, sign-in and `GET /auth/me` answer 403 |
+| `POST /auth/login` | The Backend exchanges username and password for a Keycloak token (password grant, client `smart-warehouse-backend`). It returns the user (`id`, `username`, `email`, `role`) with the token as `accessToken`, and puts the same token into the HttpOnly cookie `SW_SESSION` (SameSite=Strict, Secure over HTTPS, lives as long as the token) |
+| Web UI session | The browser sends `SW_SESSION` by itself, so the UI never handles the token (ADR-0012). The Backend reads the token from `Authorization: Bearer` first, then from the cookie. `GET /auth/me` returns the signed-in user, `POST /auth/logout` expires the cookie |
+| Token validation | Signature via the realm JWKS, issuer from `KEYCLOAK_ISSUER_URI`, roles from `realm_access.roles` |
+| Planning service | Client `smart-warehouse-planning` with a service account that has the `MANAGER` role (client credentials grant) |
 | Blocked users | `POST /auth/login` still rejects users with status `BLOCKED` in the local `users` table. Disable the user in Keycloak to block direct tokens too |
 
 ## Company isolation

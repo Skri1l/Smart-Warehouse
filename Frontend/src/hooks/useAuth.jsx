@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import * as authApi from '../api/auth.js';
 import { onUnauthorized } from '../api/http.js';
 
@@ -15,19 +23,31 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(/** @type {CurrentUser | null} */ (null));
   const [status, setStatus] = useState(/** @type {'loading' | 'ready'} */ ('loading'));
 
+  // The start-up session check can answer after a sign-in that happened meanwhile (the login
+  // form is usable at once). Its late answer, a 401 included, must not sign the user out again.
+  const checkInFlight = useRef(true);
+  const signedInDuringCheck = useRef(false);
+
   useEffect(() => {
     let active = true;
+    checkInFlight.current = true;
     (async () => {
       try {
         const current = await authApi.fetchCurrentUser();
-        if (active) setUser(current);
+        if (active && !signedInDuringCheck.current) setUser(current);
       } catch {
-        if (active) setUser(null);
+        if (active && !signedInDuringCheck.current) setUser(null);
       } finally {
-        if (active) setStatus('ready');
+        if (active) {
+          checkInFlight.current = false;
+          setStatus('ready');
+        }
       }
     })();
-    const unsubscribe = onUnauthorized(() => setUser(null));
+    // The check's own 401 is handled above; any later 401 means the session has ended.
+    const unsubscribe = onUnauthorized(() => {
+      if (!checkInFlight.current) setUser(null);
+    });
     return () => {
       active = false;
       unsubscribe();
@@ -36,6 +56,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (username, password) => {
     const current = await authApi.login(username, password);
+    if (checkInFlight.current) signedInDuringCheck.current = true;
     setUser(current);
     return current;
   }, []);
