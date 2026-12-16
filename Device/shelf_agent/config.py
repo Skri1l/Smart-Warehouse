@@ -22,6 +22,11 @@ DEFAULT_DEVICE_IMAGES_PATH = "/devices/{device_id}/images"
 # RFC-0001 multipart upload; not implemented by the backend yet.
 DEFAULT_UPLOAD_PATH = "/api/v1/device-events/images"
 DEFAULT_DEVICE_KEY_ENV = "SW_DEVICE_KEY"
+# Sign-in of a backend that requires a user's bearer token (Keycloak).
+DEFAULT_LOGIN_PATH = "/auth/login"
+ACCESS_TOKEN_ENV = "SW_ACCESS_TOKEN"
+USERNAME_ENV = "SW_USERNAME"
+PASSWORD_ENV = "SW_PASSWORD"
 
 PROTOCOL_IMAGE_EVENTS = "image-events"
 PROTOCOL_DEVICE_IMAGES = "device-images"
@@ -58,6 +63,8 @@ class BackendConfig:
             backend stores a ``LocalDateTime`` and stamps ``receivedAt`` with
             its own local clock, so ``local`` keeps both comparable.
         timeout_s: Per-request timeout in seconds.
+        login_path: ``POST`` sign-in endpoint that returns ``{accessToken}``,
+            used when :class:`Credentials` hold a username and password.
     """
 
     base_url: str
@@ -69,6 +76,46 @@ class BackendConfig:
     heartbeat_path: str = DEFAULT_HEARTBEAT_PATH
     timestamp_zone: str = "local"
     timeout_s: float = 10.0
+    login_path: str = DEFAULT_LOGIN_PATH
+
+
+@dataclass(frozen=True)
+class Credentials:
+    """A backend user the agent signs in as, sent as ``Authorization: Bearer``.
+
+    Either a ready ``access_token`` (it expires, so for short runs), or a
+    ``username`` and ``password``: the client then signs in through
+    ``login_path`` and signs in again when the token is rejected with 401.
+    Read from the environment, never from a config file (NFR-03).
+    """
+
+    access_token: str | None = None
+    username: str | None = None
+    password: str | None = None
+
+    @property
+    def can_login(self) -> bool:
+        return bool(self.username and self.password)
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Credentials | None:
+        """Read ``SW_ACCESS_TOKEN`` and/or ``SW_USERNAME`` + ``SW_PASSWORD``.
+
+        Returns:
+            ``None`` when none of them is set.
+
+        Raises:
+            ConfigError: Only one of username and password is set.
+        """
+        env = os.environ if env is None else env
+        token = env.get(ACCESS_TOKEN_ENV) or None
+        username = env.get(USERNAME_ENV) or None
+        password = env.get(PASSWORD_ENV) or None
+        if bool(username) != bool(password):
+            raise ConfigError(f"set both {USERNAME_ENV} and {PASSWORD_ENV}, or neither")
+        if not (token or username):
+            return None
+        return cls(access_token=token, username=username, password=password)
 
 
 @dataclass(frozen=True)
@@ -205,6 +252,7 @@ def parse_backend(table: Mapping[str, Any]) -> BackendConfig:
         heartbeat_path=str(table.get("heartbeat_path", DEFAULT_HEARTBEAT_PATH)),
         timestamp_zone=zone,
         timeout_s=float(table.get("timeout_s", 10.0)),
+        login_path=str(table.get("login_path", DEFAULT_LOGIN_PATH)),
     )
 
 

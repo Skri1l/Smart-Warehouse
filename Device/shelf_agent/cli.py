@@ -16,7 +16,7 @@ from pathlib import Path
 
 from shelf_agent import __version__
 from shelf_agent.camera.base import CameraError
-from shelf_agent.config import ConfigError, load_device_config
+from shelf_agent.config import ConfigError, Credentials, load_device_config
 from shelf_agent.registration import RegistrationError
 from shelf_agent.transport.client import BackendError
 
@@ -164,7 +164,7 @@ def _cmd_emulate(args: argparse.Namespace) -> int:
     if args.reset_outbox:
         shutil.rmtree(scenario.outbox_dir, ignore_errors=True)
 
-    emulator = Emulator(scenario)
+    emulator = Emulator(scenario, credentials=Credentials.from_env())
     stop = threading.Event()
     _stop_on_sigterm(stop)
     try:
