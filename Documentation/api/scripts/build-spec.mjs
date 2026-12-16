@@ -335,7 +335,7 @@ const SCHEMA_DOCS = {
             accessToken: 'JWT to send as `Authorization: Bearer <accessToken>`. Expires after 15 minutes.',
             expiresIn: 'Seconds until the token and the session cookie expire.',
             id: 'Keycloak user ID.',
-            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them is `WORKER`.',
+            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them cannot sign in (403) until the company admin assigns a role.',
         },
     },
     CurrentUserDto: {
@@ -343,7 +343,7 @@ const SCHEMA_DOCS = {
         fields: {
             id: 'Keycloak user ID.',
             email: 'Absent when the Keycloak user has no e-mail.',
-            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them is `WORKER`.',
+            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them cannot sign in (403) until the company admin assigns a role.',
         },
     },
     UserResponseDTO: {
@@ -460,7 +460,7 @@ curl -X POST http://localhost:8080/auth/login \
     },
     register: {
         description:
-            'Creates a user in Keycloak with the realm role `WORKER` and returns its Keycloak ID. Then sign in with `POST /auth/login`. E-mail and username must be unique.',
+            'Creates a user in Keycloak, adds it to the company given by `companyAlias` and returns its Keycloak ID. The user gets no role: sign-in answers 403 until the company admin assigns one. E-mail and username must be unique.',
         responses: { 201: 'User registered. The body is the ID of the new user in Keycloak (a UUID string).' },
         successExample: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77',
     },
