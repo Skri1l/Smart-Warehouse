@@ -271,6 +271,22 @@ Resources:
              "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
              "action":{"type":"expire"}}]}
 
+  PlanningRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: smart-warehouse-planning
+      EmptyOnDelete: true
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[
+            {"rulePriority":1,"description":"drop untagged layers after 1 day",
+             "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"keep the 10 most recent images",
+             "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+             "action":{"type":"expire"}}]}
+
   LogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -485,6 +501,7 @@ Resources:
                   - !GetAtt BackendRepository.Arn
                   - !GetAtt VisionRepository.Arn
                   - !GetAtt WebRepository.Arn
+                  - !GetAtt PlanningRepository.Arn
               - Sid: RunDeployOnInstance
                 Effect: Allow
                 Action: ssm:SendCommand

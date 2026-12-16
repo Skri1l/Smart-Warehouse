@@ -2,6 +2,7 @@
 #
 #   https://<APP_DOMAIN>/              web UI (static React build in /srv)
 #   https://<APP_DOMAIN>/api/v1/...    backend REST API, prefix stripped -> backend:8080/...
+#   https://<APP_DOMAIN>/planning-api/...  purchase planning, prefix stripped -> planning:8081/...
 #   https://<APP_DOMAIN>/swagger-ui.html  redirect to the API docs under /api/v1/
 #
 # APP_DOMAIN is set by deploy/scripts/deploy.sh (default: <public-ip-with-dashes>.sslip.io).
@@ -30,6 +31,11 @@
 			# OpenAPI server URL with the /api/v1 prefix, so Swagger "Try it out" works.
 			header_up X-Forwarded-Prefix /api/v1
 		}
+	}
+
+	# Planning reads the session cookie the backend set, so the web UI calls it like the API.
+	handle_path /planning-api/* {
+		reverse_proxy planning:8081
 	}
 
 	redir /swagger-ui.html /api/v1/swagger-ui.html

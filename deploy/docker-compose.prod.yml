@@ -7,8 +7,8 @@
 # never written to disk or to git.
 #
 # PostgreSQL is NOT part of this file: the database is Amazon RDS (managed service).
-# Only the "web" container publishes ports (80/443); backend, keycloak and vision are
-# reachable only on the internal Docker network.
+# Only the "web" container publishes ports (80/443); backend, keycloak, vision and planning
+# are reachable only on the internal Docker network.
 
 name: smart-warehouse
 
@@ -34,6 +34,8 @@ services:
       - caddy_config:/config
     depends_on:
       backend:
+        condition: service_started
+      planning:
         condition: service_started
     logging: *cloudwatch
     restart: unless-stopped
@@ -115,6 +117,27 @@ services:
       retries: 18
       start_period: 90s
     mem_limit: 2500m
+    logging: *cloudwatch
+    restart: unless-stopped
+
+  planning:
+    # Purchase planning (Planning/README.md). Reached through Caddy at /planning-api/; it calls the
+    # backend with the signed-in user's own token, so it needs no credentials of its own.
+    image: ${REGISTRY:?}/smart-warehouse-planning:${TAG:?}
+    environment:
+      BACKEND_BASE_URL: http://backend:8080
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    healthcheck:
+      # The JRE image has no curl; an open port means Tomcat is up.
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8081' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    mem_limit: 384m
+    depends_on:
+      backend:
+        condition: service_started
     logging: *cloudwatch
     restart: unless-stopped
 

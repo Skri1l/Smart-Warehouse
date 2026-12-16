@@ -4,6 +4,7 @@ import com.skr1l.planning.dto.PlanningRunDto;
 import com.skr1l.planning.excel.ExcelOrderReader;
 import com.skr1l.planning.exception.GlobalExceptionHandler;
 import com.skr1l.planning.service.PlanningService;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
@@ -43,6 +44,19 @@ class PlanningControllerTest {
       .andExpect(status().isUnauthorized());
 
     verify(planningService, never()).run(any(), anyBoolean(), any());
+  }
+
+  @Test
+  void usesTheWebSessionCookieWhenThereIsNoAuthorizationHeader() throws Exception {
+    when(reader.read(any())).thenReturn(List.of());
+    when(planningService.run(any(), eq(false), eq("Bearer cookie-token")))
+      .thenReturn(new PlanningRunDto(LocalDate.now(), LocalDate.now(), false, List.of(), List.of(), List.of(), null));
+
+    mockMvc.perform(multipart("/planning").file(file())
+        .cookie(new Cookie(PlanningController.SESSION_COOKIE, "cookie-token")))
+      .andExpect(status().isOk());
+
+    verify(planningService).run(any(), eq(false), eq("Bearer cookie-token"));
   }
 
   @Test
