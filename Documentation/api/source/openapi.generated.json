@@ -2333,12 +2333,29 @@
         "security": []
       }
     },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Sign out",
+        "description": "Clears the session cookie. Always succeeds.",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        },
+        "security": []
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
           "Authentication"
         ],
-        "summary": "Sign in and get an access token",
+        "summary": "Sign in",
+        "description": "Returns the user and an access token for `Authorization: Bearer`. Also sets the HttpOnly session cookie `SW_SESSION` that the web UI uses instead of the header.",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -2352,7 +2369,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in",
+            "description": "Signed in; `Set-Cookie: SW_SESSION=...`",
             "content": {
               "*/*": {
                 "schema": {
@@ -2373,6 +2390,16 @@
           },
           "401": {
             "description": "Wrong username or password, or the user is blocked",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity provider is unavailable",
             "content": {
               "*/*": {
                 "schema": {
@@ -4426,6 +4453,43 @@
           }
         }
       }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Current user",
+        "description": "Who is signed in, from the session cookie or the bearer token. The web UI calls it on start.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session, or it has expired",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5015,6 +5079,27 @@
         "properties": {
           "accessToken": {
             "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WORKER",
+              "MANAGER"
+            ]
           }
         }
       },
@@ -5179,6 +5264,28 @@
               "PROCESSING",
               "PROCESSED",
               "FAILED"
+            ]
+          }
+        }
+      },
+      "CurrentUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WORKER",
+              "MANAGER"
             ]
           }
         }

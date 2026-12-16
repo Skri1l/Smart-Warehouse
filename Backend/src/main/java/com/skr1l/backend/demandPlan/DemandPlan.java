@@ -10,10 +10,12 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import java.time.LocalDate;
+import org.hibernate.annotations.TenantId;
 
 @Entity
 @Table(name = "demand_plans")
@@ -25,6 +27,11 @@ public class DemandPlan {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @TenantId
+    @Setter(AccessLevel.NONE)
+    @Column(name = "company_alias", nullable = false, updatable = false, length = 100)
+    private String companyAlias;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)

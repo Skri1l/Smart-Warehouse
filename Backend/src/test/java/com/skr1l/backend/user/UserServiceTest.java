@@ -49,10 +49,10 @@ public class UserServiceTest {
     void createUserShouldReturnIdWhenUserIsValid() {
         //Arrange
 
-        when(userRepository.existsByEmail(userDto.email()))
+        when(userRepository.existsByEmailInAnyCompany(userDto.email()))
                 .thenReturn(false);
 
-        when(userRepository.existsByUsername(userDto.username()))
+        when(userRepository.existsByUsernameInAnyCompany(userDto.username()))
         .thenReturn(false);
 
         when(passwordEncoder.encode(userDto.password()))
@@ -79,7 +79,7 @@ public class UserServiceTest {
     void createUserShouldThrowExceptionWhenUserExistsByEmail() {
         //Arrange
 
-        when(userRepository.existsByEmail(userDto.email()))
+        when(userRepository.existsByEmailInAnyCompany(userDto.email()))
                 .thenReturn(true);
         //Act
         //Assert
@@ -91,7 +91,7 @@ public class UserServiceTest {
     void createUserShouldThrowExceptionWhenUserExistsByUsername() {
         //Arrange
 
-        when(userRepository.existsByUsername(userDto.username()))
+        when(userRepository.existsByUsernameInAnyCompany(userDto.username()))
         .thenReturn(true);
         //Act
         //Assert
@@ -255,7 +255,7 @@ public class UserServiceTest {
                 "newPassword");
 
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(userRepository.existsByUsername(result.username()))
+        when(userRepository.existsByUsernameInAnyCompany(result.username()))
                 .thenReturn(true);
 
         //Act
@@ -279,7 +279,7 @@ public class UserServiceTest {
                 "newPassword");
 
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(userRepository.existsByEmail(result.email()))
+        when(userRepository.existsByEmailInAnyCompany(result.email()))
                 .thenReturn(true);
 
         //Act

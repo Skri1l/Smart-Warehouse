@@ -33,7 +33,7 @@ then follow the tutorial [Connect a shelf camera](${REPO}/Documentation/api/tuto
 |---|---|
 | Base URL | \`http://localhost:8080\` when run locally. All paths start at the root (no \`/api/v1\` prefix yet). |
 | Format | JSON (\`application/json\`) in and out; camera photos are \`multipart/form-data\`. |
-| Authentication | JWT bearer token issued by Keycloak. Get it from \`POST /auth/login\` (the backend exchanges the credentials with Keycloak; public, as is \`POST /auth/register\`) and send \`Authorization: Bearer <token>\` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. |
+| Authentication | JWT bearer token issued by Keycloak. Get it from \`POST /auth/login\` (the backend exchanges the credentials with Keycloak; public, as are \`POST /auth/register\` and \`POST /auth/logout\`) and send \`Authorization: Bearer <token>\` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. The web UI uses the HttpOnly cookie \`SW_SESSION\` that \`POST /auth/login\` sets instead of the header (ADR-0012). |
 | Roles | The token carries the user's Keycloak realm roles (\`WORKER\`, \`MANAGER\`, \`ADMIN\`). \`/planning/**\` is limited to \`MANAGER\` and \`ADMIN\` (403 otherwise); every other endpoint accepts any signed-in user. |
 | Create | \`POST\` returns **201** and the new resource **ID as a bare number** (e.g. \`7\`), not the object. Fetch it with \`GET /{resource}/{id}\`. |
 | Update / delete | \`PUT\` replaces the whole resource and returns it (**200**); \`DELETE\` and status actions (\`PATCH …/activate\`) return **204** with no body. |
@@ -81,7 +81,7 @@ const TAG_RENAMES = {
 
 const TAGS = {
     Authentication:
-        'Sign in to get a Keycloak JWT access token, or register a new user (created in Keycloak). These two endpoints are public; every other endpoint needs `Authorization: Bearer <token>`.',
+        'Sign in to get a Keycloak JWT access token, or register a new user (created in Keycloak). Sign-in, registration and sign-out are public; every other endpoint needs `Authorization: Bearer <token>` or the web UI\'s session cookie `SW_SESSION`.',
     Warehouses: 'Warehouses (sites). Unique by name + address.',
     Racks: 'Racks inside a warehouse. A rack holds shelves.',
     Shelves: 'Shelves on a rack. One shelf holds one product and has at most one camera.',
@@ -111,9 +111,10 @@ spec.tags = Object.entries(TAGS).map(([name, description]) => ({ name, descripti
 if (!spec.components.securitySchemes?.bearerAuth) throw new Error('bearerAuth scheme is missing');
 spec.components.securitySchemes.bearerAuth.description = `
 JWT access token from \`POST /auth/login\`, sent as \`Authorization: Bearer <token>\`.
+The web UI sends the same token in the HttpOnly session cookie \`SW_SESSION\` instead.
 Signed with HS256, issuer \`smart-warehouse\`, valid for 15 minutes. Claims: \`sub\` (username),
 \`roles\` (e.g. \`["ROLE_WORKER"]\`), \`iat\`, \`exp\`.`.trim();
-for (const path of ['/auth/login', '/auth/register']) {
+for (const path of ['/auth/login', '/auth/register', '/auth/logout']) {
     if (JSON.stringify(spec.paths[path]?.post?.security) !== '[]') throw new Error(`${path} must be public`);
 }
 
@@ -324,8 +325,26 @@ const SCHEMA_DOCS = {
         example: {
             accessToken:
                 'eyJraWQiOiJWQS1PU2V5cllrU2N0bVJobzZKVlBrWHl5UExQQnZMaExRRnlHS1NNVTZNIiwiYWxnIjoiSFMyNTYifQ.eyJpc3MiOiJzbWFydC13YXJlaG91c2UiLCJzdWIiOiJhbm5hIiwiZXhwIjoxNzk1NTQ3MTI3LCJpYXQiOjE3OTU1NDYyMjcsInJvbGVzIjpbIlJPTEVfV09SS0VSIl19.signature',
+            expiresIn: 899,
+            id: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77',
+            username: 'anna',
+            email: 'anna@example.com',
+            role: 'WORKER',
         },
-        fields: { accessToken: 'JWT to send as `Authorization: Bearer <accessToken>`. Expires after 15 minutes.' },
+        fields: {
+            accessToken: 'JWT to send as `Authorization: Bearer <accessToken>`. Expires after 15 minutes.',
+            expiresIn: 'Seconds until the token and the session cookie expire.',
+            id: 'Keycloak user ID.',
+            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them cannot sign in (403) until the company admin assigns a role.',
+        },
+    },
+    CurrentUserDto: {
+        example: { id: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77', username: 'anna', email: 'anna@example.com', role: 'WORKER' },
+        fields: {
+            id: 'Keycloak user ID.',
+            email: 'Absent when the Keycloak user has no e-mail.',
+            role: 'Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them cannot sign in (403) until the company admin assigns a role.',
+        },
     },
     UserResponseDTO: {
         example: { id: 1, email: 'anna@example.com', username: 'anna', role: 'WORKER', status: 'ACTIVE' },
@@ -413,8 +432,11 @@ const UNAUTHORIZED_HEADERS = {
 const OP_DOCS = {
     login: {
         description: `
-Checks the username and password and returns a JWT access token valid for 15 minutes.
+Checks the username and password and returns the user with a JWT access token valid for 15 minutes.
 Send it as \`Authorization: Bearer <accessToken>\` with every other request.
+
+The response also sets the session cookie of the web UI: \`SW_SESSION=<token>; HttpOnly; SameSite=Strict; Path=/\`,
+plus \`Secure\` over HTTPS. Browsers send it on their own, so the UI never handles the token.
 
 \`\`\`bash
 curl -X POST http://localhost:8080/auth/login \
@@ -424,10 +446,21 @@ curl -X POST http://localhost:8080/auth/login \
         responseDescriptions: {
             401: 'Wrong username or password, or the user is `BLOCKED`. Empty body.',
         },
+        responses: {
+            503: errorBody(503, 'Identity provider is unavailable'),
+        },
+    },
+    me: {
+        description:
+            'Who is signed in, read from the session cookie `SW_SESSION` or the bearer token. The web UI calls it on start to restore the session after a reload.',
+    },
+    logout: {
+        description:
+            'Ends the web UI session: expires the `SW_SESSION` cookie. Public and idempotent. The Keycloak token itself stays valid until it expires; API clients simply drop it.',
     },
     register: {
         description:
-            'Creates a user in Keycloak with the realm role `WORKER` and returns its Keycloak ID. Then sign in with `POST /auth/login`. E-mail and username must be unique.',
+            'Creates a user in Keycloak, adds it to the company given by `companyAlias` and returns its Keycloak ID. The user gets no role: sign-in answers 403 until the company admin assigns one. E-mail and username must be unique.',
         responses: { 201: 'User registered. The body is the ID of the new user in Keycloak (a UUID string).' },
         successExample: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77',
     },
