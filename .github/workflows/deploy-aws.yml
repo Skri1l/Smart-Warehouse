@@ -143,6 +143,7 @@ jobs:
             "cd /opt/smart-warehouse/repo",
             "git fetch --depth 1 origin \($sha)",
             "git checkout --force \($sha)",
+            "git sparse-checkout set deploy Backend/keycloak",
             "bash deploy/scripts/deploy.sh \($sha)"
           ]')"
           id="$(aws ssm send-command \
@@ -195,3 +196,8 @@ jobs:
           code="$(curl -s -o /dev/null -w "%{http_code}" "http://${URL#https://}/")"
           echo "http redirect   $code"
           test "$code" = 308
+          # Wrong credentials: 401 means the backend reached Keycloak (502/503 if it cannot).
+          code="$(curl -s -o /dev/null -w "%{http_code}" -H 'Content-Type: application/json' \
+            -d '{"username":"smoke-test-nobody","password":"wrong"}' "$URL/api/v1/auth/login")"
+          echo "login (wrong)   $code"
+          test "$code" = 401
