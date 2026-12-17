@@ -35,7 +35,7 @@ From the repository root:
 
 ```bash
 scripts/pipeline.sh start          # live webcam -> shelf 3
-scripts/pipeline.sh start demo     # the 25 labelled Coca-Cola photos -> shelf 2
+scripts/pipeline.sh start demo     # the labelled photos: cans -> shelf 2, toilet paper -> shelf 4
 ```
 
 `start` runs `up` (below), picks the camera and prints a summary before the emulator starts: the Swagger links, and which shelf the photos are registered on, with its warehouse, rack, device and current stock:
@@ -80,7 +80,7 @@ Seeding is idempotent: run `scripts/pipeline.sh seed` again at any time and it c
 Then, in a second terminal, send photos:
 
 ```bash
-scripts/pipeline.sh demo          # the 25 labelled Coca-Cola photos, Enter = next photo
+scripts/pipeline.sh demo          # the labelled photos (A2 cans, A4 toilet paper), Enter = next photo
 scripts/pipeline.sh webcam        # live webcam photographs shelf 3, Enter = take a photo
 scripts/pipeline.sh webcam 1      # the same with camera 1
 ```
@@ -105,7 +105,7 @@ If every photo counts 0, open the latest photo in `Device/scenarios/webcam/.capt
 
 On macOS there is no live preview window: OpenCV can open windows only from the main thread, so the emulator turns the preview off and keeps every photo in `.captures/`.
 
-The model counts what matches the prompt in `Vision/detect_yolo_tiled.py` (currently `soda can`). Other objects count as 0.
+The model counts what matches the prompt in `Vision/detect_yolo_tiled.py` (currently `soda can` and `toilet paper roll`). Other objects count as 0.
 
 ## See the data
 
@@ -164,5 +164,5 @@ This runs the mock backend from `Device/` on port 8080 with Vision behind it (`m
 | Emulator: `device ... is linked to shelf N ..., but configured for shelf M` | The database was seeded differently; `scripts/pipeline.sh reset`, then `up` |
 | `-> queued ... HTTP 502 ... Vision service request failed` | Vision is down: `curl 127.0.0.1:8000/docs`, check `.pipeline/vision.log`, then type `flush` in the emulator |
 | `-> REJECTED: ... same or a later capture time was already processed` | Expected when the same frames are re-sent after a restart; send new ones |
-| Every webcam photo counts 0 | Wrong camera (black frames) or no cans in view; see *Which webcam number* |
+| Every webcam photo counts 0 | Wrong camera (black frames) or no cans or toilet paper rolls in view; see *Which webcam number* |
 | An emulator started before the backend was restarted sends to the wrong device | Quit it with `q` and start it again: device ids are looked up only at start |

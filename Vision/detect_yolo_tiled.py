@@ -3,6 +3,8 @@ import sys
 
 import cv2
 import numpy as np
+import torch
+from torchvision.ops import nms
 from ultralytics import YOLOWorld
 
 
@@ -16,15 +18,20 @@ OUTPUT_DIR = os.path.join(
 
 # COCO-trained YOLO has no "can" class: it saw cans as low-confidence
 # "bottle"/"cup" and counted 1 of 25 labelled photos correctly. YOLO-World
-# is open-vocabulary, so the product is described with a text prompt.
+# is open-vocabulary, so each product is described with a text prompt.
+# A shelf holds one product, so the count is the sum over all prompts.
 MODEL_PATH = "yolov8x-worldv2.pt"
-PRODUCT_PROMPTS = ["soda can"]
+PRODUCT_PROMPTS = ["soda can", "toilet paper roll"]
 CONFIDENCE = 0.10
-IMAGE_SIZE = 1280
 NMS_IOU = 0.5
 
+# Each photo is detected at both sizes and the boxes are merged. At 1280
+# small, distant cans are found, but a large roll close to the camera is
+# not; at 640 the rolls are found and far cans are missed.
+IMAGE_SIZES = (640, 1280)
+
 # A box that covers most of two or more other boxes is a whole group of
-# cans detected as one object, not another can.
+# products detected as one object, not another product.
 GROUP_COVERAGE = 0.8
 
 
@@ -63,12 +70,24 @@ def remove_group_boxes(detections):
     return result
 
 
-def detect(model, image):
+def merge_scales(detections):
+    """Keep one box per product when several image sizes found it."""
+    if not detections:
+        return detections
+
+    boxes = torch.tensor([d["bbox"] for d in detections], dtype=torch.float32)
+    scores = torch.tensor([d["confidence"] for d in detections])
+    keep = nms(boxes, scores, NMS_IOU).tolist()
+
+    return [detections[i] for i in keep]
+
+
+def detect_at_size(model, image, image_size):
     results = model.predict(
         image,
         conf=CONFIDENCE,
         iou=NMS_IOU,
-        imgsz=IMAGE_SIZE,
+        imgsz=image_size,
         agnostic_nms=True,
         verbose=False
     )[0]
@@ -91,7 +110,17 @@ def detect(model, image):
             "confidence": float(conf)
         })
 
-    return remove_group_boxes(detections)
+    return detections
+
+
+def detect(model, image):
+    detections = [
+        d
+        for image_size in IMAGE_SIZES
+        for d in detect_at_size(model, image, image_size)
+    ]
+
+    return remove_group_boxes(merge_scales(detections))
 
 
 def detect_products_tiled(image_path, model):

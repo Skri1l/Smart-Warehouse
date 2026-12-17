@@ -111,7 +111,7 @@ python -m shelf_agent -v run --config config/webcam.toml
 
 ### The demo photos
 
-`scenarios/demo` holds the 25 labelled Coca-Cola photos. `labels.csv` (`file,sku,count`) is the ground truth and is shared with the ML accuracy tests ([ADR-0010](../Documentation/adr/0010-labelled-test-images-shared-by-emulator-and-ml.md)). The files are named `1.jpg … 25.jpg`, so the scenario lists them explicitly: a glob would sort them as text (`1, 10, 11, …, 2`). To add photos, see [images/README.md](scenarios/demo/images/README.md).
+`scenarios/demo` holds the 47 labelled photos: 25 of Coca-Cola cans (`1.jpg … 25.jpg`, shelf A2) and 22 of toilet paper rolls (`26.jpg … 47.jpg`, shelf A4). `labels.csv` (`file,sku,count`) is the ground truth and is shared with the ML accuracy tests ([ADR-0010](../Documentation/adr/0010-labelled-test-images-shared-by-emulator-and-ml.md)). The scenario lists the files explicitly: a glob would sort them as text (`1, 10, 11, …, 2`). To add photos, see [images/README.md](scenarios/demo/images/README.md).
 
 ### Scenario format
 
