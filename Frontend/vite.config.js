@@ -24,7 +24,6 @@ export default defineConfig({
     include: ['src/**/*.test.{js,jsx}'], // e2e/ is Playwright's
 
     globals: true,
-    testTimeout: 15000, // a whole flow; each findBy* waits up to 5 s (tests/setup.jsx)
     setupFiles: ['./tests/setup.jsx'],
     css: { modules: { classNameStrategy: 'non-scoped' } },
   },

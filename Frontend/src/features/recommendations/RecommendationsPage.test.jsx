@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { File as NodeFile } from 'node:buffer';
 import { renderApp, signInAs } from '../../../tests/renderApp.jsx';
 import { db } from '../../mocks/db.js';
 
+// Node's File, not jsdom's: Node 20's fetch cannot stream a jsdom File inside FormData, so the
+// multipart body never ends and the mocked Planning call hangs (Node 24 copes with either).
 const orderFile = () =>
-  new File(['orders'], 'orders.xlsx', {
+  new NodeFile(['orders'], 'orders.xlsx', {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
 
