@@ -2,8 +2,7 @@ package com.skr1l.backend.vision;
 
 import com.skr1l.backend.device.Device;
 import com.skr1l.backend.device.enums.DeviceStatus;
-import com.skr1l.backend.device.repository.DeviceRepository;
-import com.skr1l.backend.exception.deviceExceptions.DeviceIsNotFoundException;
+import com.skr1l.backend.exception.imageEvent.ImageEventIsNotFoundException;
 import com.skr1l.backend.imageEvent.ImageEvent;
 import com.skr1l.backend.imageEvent.enums.ImageProcessingStatus;
 import com.skr1l.backend.imageEvent.repository.ImageEventRepository;
@@ -45,8 +44,9 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class CameraStockServiceTest {
 
-  private static final Long DEVICE_ID = 1L;
   private static final Long SHELF_ID = 2L;
+  private static final Long IMAGE_EVENT_ID = 100L;
+  private static final Long RECOGNITION_RESULT_ID = 200L;
 
   private static final LocalDateTime CAPTURED_AT =
     LocalDateTime.of(2026, 10, 15, 12, 0);
@@ -55,9 +55,6 @@ class CameraStockServiceTest {
     CAPTURED_AT.plusSeconds(1);
 
   private static final String IMAGE_PATH = "/images/test.image";
-
-  @Mock
-  private DeviceRepository deviceRepository;
 
   @Mock
   private ShelfStockRepository shelfStockRepository;
@@ -78,6 +75,7 @@ class CameraStockServiceTest {
   private Shelf shelf;
   private Product product;
   private ShelfStock stock;
+  private ImageEvent event;
 
   @BeforeEach
   void setUp() {
@@ -94,6 +92,17 @@ class CameraStockServiceTest {
     stock.setShelf(shelf);
     stock.setProduct(product);
     stock.setQuantity(10);
+
+    event = new ImageEvent();
+    event.setId(IMAGE_EVENT_ID);
+    event.setDevice(device);
+    event.setShelf(shelf);
+    event.setImagePath(IMAGE_PATH);
+    event.setCapturedAt(CAPTURED_AT);
+    event.setReceivedAt(RECEIVED_AT);
+    event.setImageProcessingStatus(
+      ImageProcessingStatus.PROCESSING
+    );
   }
 
   @ParameterizedTest
@@ -101,18 +110,10 @@ class CameraStockServiceTest {
   void apply_shouldUpdateStockAndSaveRecognition(int count) {
     prepareValidState();
 
-    // Имитируем присвоение ID при сохранении в БД.
-    when(imageEventRepository.save(any(ImageEvent.class)))
-      .thenAnswer(invocation -> {
-        ImageEvent event = invocation.getArgument(0);
-        event.setId(100L);
-        return event;
-      });
-
     when(recognitionResultRepository.save(any(RecognitionResult.class)))
       .thenAnswer(invocation -> {
         RecognitionResult result = invocation.getArgument(0);
-        result.setId(200L);
+        result.setId(RECOGNITION_RESULT_ID);
         return result;
       });
 
@@ -126,8 +127,8 @@ class CameraStockServiceTest {
     assertThat(response)
       .usingRecursiveComparison()
       .isEqualTo(new CameraImageResponseDto(
-        100L,
-        200L,
+        IMAGE_EVENT_ID,
+        RECOGNITION_RESULT_ID,
         SHELF_ID,
         10,
         count,
@@ -137,18 +138,15 @@ class CameraStockServiceTest {
     assertEquals(count, stock.getQuantity());
     assertEquals(RECEIVED_AT, device.getLastSeenAt());
 
-    ArgumentCaptor<ImageEvent> eventCaptor =
-      ArgumentCaptor.forClass(ImageEvent.class);
-
-    verify(imageEventRepository).save(eventCaptor.capture());
-
-    ImageEvent event = eventCaptor.getValue();
+    verify(imageEventRepository).findById(IMAGE_EVENT_ID);
+    verify(imageEventRepository, never()).save(any(ImageEvent.class));
 
     assertSame(device, event.getDevice());
     assertSame(shelf, event.getShelf());
     assertEquals(IMAGE_PATH, event.getImagePath());
     assertEquals(CAPTURED_AT, event.getCapturedAt());
     assertEquals(RECEIVED_AT, event.getReceivedAt());
+
     assertEquals(
       ImageProcessingStatus.PROCESSED,
       event.getImageProcessingStatus()
@@ -199,13 +197,13 @@ class CameraStockServiceTest {
     );
 
     assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+
     assertEquals(
       "Vision service returned a negative count",
       exception.getReason()
     );
 
     verifyNoInteractions(
-      deviceRepository,
       shelfStockRepository,
       imageEventRepository,
       recognitionResultRepository,
@@ -214,23 +212,19 @@ class CameraStockServiceTest {
   }
 
   @Test
-  void apply_shouldThrowWhenDeviceDoesNotExist() {
-    when(deviceRepository.findById(DEVICE_ID))
+  void apply_shouldThrowWhenImageEventDoesNotExist() {
+    when(imageEventRepository.findById(IMAGE_EVENT_ID))
       .thenReturn(Optional.empty());
 
-    DeviceIsNotFoundException exception = assertThrows(
-      DeviceIsNotFoundException.class,
+    assertThrows(
+      ImageEventIsNotFoundException.class,
       () -> apply(15)
     );
 
-    assertEquals(
-      "Device not found: " + DEVICE_ID,
-      exception.getMessage()
-    );
+    verify(imageEventRepository).findById(IMAGE_EVENT_ID);
 
     verifyNoInteractions(
       shelfStockRepository,
-      imageEventRepository,
       recognitionResultRepository,
       stockMovementRepository
     );
@@ -245,8 +239,8 @@ class CameraStockServiceTest {
   void apply_shouldRejectInactiveDevice(DeviceStatus status) {
     device.setStatus(status);
 
-    when(deviceRepository.findById(DEVICE_ID))
-      .thenReturn(Optional.of(device));
+    when(imageEventRepository.findById(IMAGE_EVENT_ID))
+      .thenReturn(Optional.of(event));
 
     ResponseStatusException exception = assertThrows(
       ResponseStatusException.class,
@@ -257,9 +251,15 @@ class CameraStockServiceTest {
     assertEquals("Device is inactive", exception.getReason());
     assertNull(device.getLastSeenAt());
 
+    assertEquals(
+      ImageProcessingStatus.PROCESSING,
+      event.getImageProcessingStatus()
+    );
+
+    assertEquals(10, stock.getQuantity());
+
     verifyNoInteractions(
       shelfStockRepository,
-      imageEventRepository,
       recognitionResultRepository,
       stockMovementRepository
     );
@@ -268,8 +268,8 @@ class CameraStockServiceTest {
   @ParameterizedTest
   @ValueSource(ints = {0, 2})
   void apply_shouldRejectShelfWithoutExactlyOneStock(int stockCount) {
-    when(deviceRepository.findById(DEVICE_ID))
-      .thenReturn(Optional.of(device));
+    when(imageEventRepository.findById(IMAGE_EVENT_ID))
+      .thenReturn(Optional.of(event));
 
     List<ShelfStock> stocks = IntStream.range(0, stockCount)
       .mapToObj(index -> new ShelfStock())
@@ -284,14 +284,24 @@ class CameraStockServiceTest {
     );
 
     assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+
     assertEquals(
       "Camera processing requires exactly one stock record on the shelf",
       exception.getReason()
     );
+
     assertNull(device.getLastSeenAt());
 
+    assertEquals(
+      ImageProcessingStatus.PROCESSING,
+      event.getImageProcessingStatus()
+    );
+
+    assertEquals(10, stock.getQuantity());
+
+    verify(imageEventRepository, never()).save(any(ImageEvent.class));
+
     verifyNoInteractions(
-      imageEventRepository,
       recognitionResultRepository,
       stockMovementRepository
     );
@@ -299,8 +309,8 @@ class CameraStockServiceTest {
 
   @Test
   void apply_shouldRejectAlreadyProcessedOrOlderImage() {
-    when(deviceRepository.findById(DEVICE_ID))
-      .thenReturn(Optional.of(device));
+    when(imageEventRepository.findById(IMAGE_EVENT_ID))
+      .thenReturn(Optional.of(event));
 
     when(shelfStockRepository.findAllByShelfId(SHELF_ID))
       .thenReturn(List.of(stock));
@@ -318,6 +328,7 @@ class CameraStockServiceTest {
     );
 
     assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+
     assertEquals(
       "An image with the same or a later capture time was already processed",
       exception.getReason()
@@ -326,7 +337,13 @@ class CameraStockServiceTest {
     assertEquals(10, stock.getQuantity());
     assertNull(device.getLastSeenAt());
 
+    assertEquals(
+      ImageProcessingStatus.PROCESSING,
+      event.getImageProcessingStatus()
+    );
+
     verify(imageEventRepository, never()).save(any(ImageEvent.class));
+
     verifyNoInteractions(
       recognitionResultRepository,
       stockMovementRepository
@@ -334,8 +351,8 @@ class CameraStockServiceTest {
   }
 
   private void prepareValidState() {
-    when(deviceRepository.findById(DEVICE_ID))
-      .thenReturn(Optional.of(device));
+    when(imageEventRepository.findById(IMAGE_EVENT_ID))
+      .thenReturn(Optional.of(event));
 
     when(shelfStockRepository.findAllByShelfId(SHELF_ID))
       .thenReturn(List.of(stock));
@@ -349,12 +366,6 @@ class CameraStockServiceTest {
   }
 
   private CameraImageResponseDto apply(int count) {
-    return service.apply(
-      DEVICE_ID,
-      CAPTURED_AT,
-      RECEIVED_AT,
-      IMAGE_PATH,
-      count
-    );
+    return service.apply(IMAGE_EVENT_ID, count);
   }
 }
