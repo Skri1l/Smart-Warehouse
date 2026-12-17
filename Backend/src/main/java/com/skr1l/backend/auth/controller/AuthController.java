@@ -7,7 +7,6 @@ import com.skr1l.backend.auth.dto.RegisterRequestDto;
 import com.skr1l.backend.auth.service.AuthService;
 import com.skr1l.backend.auth.session.CurrentUserMapper;
 import com.skr1l.backend.auth.session.SessionCookie;
-import com.skr1l.backend.user.dto.UserRequestDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;

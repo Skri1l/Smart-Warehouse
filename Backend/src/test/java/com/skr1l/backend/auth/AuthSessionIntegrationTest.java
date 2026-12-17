@@ -111,14 +111,22 @@ class AuthSessionIntegrationTest {
   }
 
   @Test
-  void userWithoutAnAppRoleShouldBeAWorker() throws Exception {
+  void loginWithoutAnAppRoleShouldBeForbidden() throws Exception {
+    when(authService.login(any(LoginRequestDto.class))).thenReturn("plain-token");
     when(jwtDecoder.decode("plain-token"))
-      .thenReturn(jwt("plain-token", "root", List.of("default-roles-smart-warehouse", "offline_access")));
+      .thenReturn(jwt("plain-token", "newcomer", List.of("default-roles-smart-warehouse", "offline_access")));
+
+    mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN_BODY))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void meWithoutAnAppRoleShouldBeForbidden() throws Exception {
+    when(jwtDecoder.decode("plain-token"))
+      .thenReturn(jwt("plain-token", "newcomer", List.of("default-roles-smart-warehouse", "offline_access")));
 
     mockMvc.perform(get("/auth/me").cookie(new Cookie(SessionCookie.NAME, "plain-token")))
-      .andExpect(status().isOk())
-      .andExpect(jsonPath("$.username").value("root"))
-      .andExpect(jsonPath("$.role").value("WORKER"));
+      .andExpect(status().isForbidden());
   }
 
   @Test
@@ -159,6 +167,7 @@ class AuthSessionIntegrationTest {
       .claim("preferred_username", username)
       .claim("email", username + "@example.com")
       .claim("realm_access", Map.of("roles", roles))
+      .claim("organization", List.of("demo"))
       .issuedAt(Instant.now())
       .expiresAt(Instant.now().plusSeconds(300))
       .build();
