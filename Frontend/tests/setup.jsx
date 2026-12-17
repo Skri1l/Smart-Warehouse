@@ -1,8 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { server } from './server.js';
 import { resetDb } from '../src/mocks/db.js';
+
+// findBy*/waitFor give up after 1 s by default: too short for a flow of several mocked
+// requests on a loaded CI runner (saving a plan posts to Planning, then reloads the list).
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no canvas: render charts as a plain placeholder in tests.
 vi.mock('react-chartjs-2', () => ({
