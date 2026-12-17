@@ -69,6 +69,39 @@ services:
 
     restart: unless-stopped
 
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: smart-warehouse-kafka
+
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+
+    healthcheck:
+      test: [ "CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list" ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -86,6 +119,7 @@ services:
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       VISION_BASE_URL: http://vision:8000
       VISION_IMAGE_DIRECTORY: /app/uploads/camera
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
 
     ports:
       - "${BACKEND_PORT}:8080"
@@ -99,6 +133,8 @@ services:
       vision:
         condition: service_healthy
       keycloak:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
 
     restart: unless-stopped
@@ -124,3 +160,4 @@ services:
 volumes:
   postgres_data:
   camera_images:
+  kafka_data:

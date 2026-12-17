@@ -1,5 +1,6 @@
 package com.skr1l.backend.config;
 
+import com.skr1l.backend.config.keycloak.KeycloakRoleConverter;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;

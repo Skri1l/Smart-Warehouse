@@ -2,8 +2,8 @@ package com.skr1l.backend.vision;
 
 import com.skr1l.backend.device.repository.DeviceRepository;
 import com.skr1l.backend.exception.deviceExceptions.DeviceIsNotFoundException;
-import com.skr1l.backend.vision.dto.CameraImageResponseDto;
-import com.skr1l.backend.vision.dto.VisionResponseDto;
+import com.skr1l.backend.imageEvent.dto.ImageEventRequestDto;
+import com.skr1l.backend.imageEvent.service.ImageEventService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -22,32 +22,22 @@ import java.util.UUID;
 @Service
 public class CameraImageService {
 
-  private final VisionClient visionClient;
-  private final CameraStockService cameraStockService;
   private final DeviceRepository deviceRepository;
   private final Path imageDirectory;
-  private final long maxFileSize;
+  private final ImageEventService imageEventService;
 
-  public CameraImageService(VisionClient visionClient, CameraStockService cameraStockService,
-                            DeviceRepository deviceRepository,
+  public CameraImageService(DeviceRepository deviceRepository,
                             @Value("${vision.image-directory}") String imageDirectory,
-                            @Value("${spring.servlet.multipart.max-file-size}") DataSize maxFileSize) {
+                            ImageEventService imageEventService) {
 
-    this.visionClient = visionClient;
-    this.cameraStockService = cameraStockService;
     this.deviceRepository = deviceRepository;
     this.imageDirectory = Path.of(imageDirectory)
       .toAbsolutePath()
       .normalize();
-    this.maxFileSize = maxFileSize.toBytes();
+    this.imageEventService = imageEventService;
   }
 
-  public CameraImageResponseDto process(
-    Long deviceId,
-    LocalDateTime capturedAt,
-    MultipartFile file) {
-
-    LocalDateTime receivedAt = LocalDateTime.now();
+  public Long process(Long deviceId, LocalDateTime capturedAt, MultipartFile file) {
 
     if (!deviceRepository.existsById(deviceId)) {
       throw new DeviceIsNotFoundException("Device not found: " + deviceId);
@@ -66,21 +56,17 @@ public class CameraImageService {
         Files.copy(input, imagePath);
       }
 
-      VisionResponseDto response = visionClient.recognize(file);
+      ImageEventRequestDto dto = new ImageEventRequestDto(deviceId, imagePath.toString(), capturedAt);
+      return imageEventService.createCameraImageEvent(dto);
 
-      return cameraStockService.apply(
-        deviceId,
-        capturedAt,
-        receivedAt,
-        imagePath.toString(),
-        response.count());
     } catch (IOException exception) {
       deleteImage(imagePath);
 
-      throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-        "Cannot save camera image", exception);
+      throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Cannot save camera image", exception);
+
     } catch (RuntimeException exception) {
       deleteImage(imagePath);
+
       throw exception;
     }
   }

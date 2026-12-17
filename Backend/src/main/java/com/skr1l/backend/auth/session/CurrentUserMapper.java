@@ -1,7 +1,7 @@
 package com.skr1l.backend.auth.session;
 
 import com.skr1l.backend.auth.dto.CurrentUserDto;
-import com.skr1l.backend.config.KeycloakRoleConverter;
+import com.skr1l.backend.config.keycloak.KeycloakRoleConverter;
 import com.skr1l.backend.user.enums.UserRole;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.GrantedAuthority;

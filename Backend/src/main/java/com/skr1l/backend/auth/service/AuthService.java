@@ -6,7 +6,7 @@ import com.skr1l.backend.auth.dto.LoginRequestDto;
 import com.skr1l.backend.auth.dto.RegisterRequestDto;
 import com.skr1l.backend.auth.keycloak.KeycloakAdminClient;
 import com.skr1l.backend.company.CompanyTenantResolver;
-import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.config.keycloak.KeycloakProperties;
 import com.skr1l.backend.user.enums.UserStatus;
 import com.skr1l.backend.user.repository.UserRepository;
 import org.springframework.http.HttpStatus;
