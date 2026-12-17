@@ -1,9 +1,9 @@
 """Create what the emulator scenarios need in a fresh backend database.
 
-The scenarios expect shelves 2 (scenarios/demo) and 3 (scenarios/webcam),
-each with exactly one Coca-Cola ShelfStock record; shelf 1 is kept for the
-physical device. Safe to run again: existing rows are reused, never
-duplicated. Standard library only.
+The scenarios expect shelves 2 and 4 (scenarios/demo: Coca-Cola and toilet
+paper photos) and 3 (scenarios/webcam, toilet paper), each with exactly one
+ShelfStock record; shelf 1 is kept for the physical device. Safe to run
+again: existing rows are reused, never duplicated. Standard library only.
 
     python3 scripts/seed_backend.py [--base-url http://127.0.0.1:8080]
 """
@@ -17,9 +17,13 @@ from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-SHELF_COUNT = 3
-STOCKED_SHELVES = (2, 3)
-SKU = "COCA-COLA"
+SHELF_COUNT = 4
+PRODUCTS = {
+    "COCA-COLA": "Coca-Cola can 0.33 l",
+    "TOILET-PAPER": "Toilet paper roll",
+}
+# shelf id -> SKU stocked on it
+STOCKED_SHELVES = {2: "COCA-COLA", 3: "TOILET-PAPER", 4: "TOILET-PAPER"}
 
 
 def call(base_url: str, method: str, path: str, body: object = None) -> Any:
@@ -38,6 +42,17 @@ def call(base_url: str, method: str, path: str, body: object = None) -> Any:
 def created_id(response: Any) -> int:
     """The backend answers a create with the id, bare or as ``{"id": ...}``."""
     return int(response["id"] if isinstance(response, dict) else response)
+
+
+def product_id(base_url: str, sku: str, name: str) -> int:
+    try:
+        return call(base_url, "GET", f"/products/sku/{sku}")["id"]
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+    created = created_id(call(base_url, "POST", "/products", {"sku": sku, "name": name}))
+    print(f"created product {created} ({sku})")
+    return created
 
 
 def seed(base_url: str) -> None:
@@ -89,22 +104,9 @@ def seed(base_url: str) -> None:
             "set shelf_id in the scenarios or reset the database"
         )
 
-    try:
-        product_id = call(base_url, "GET", f"/products/sku/{SKU}")["id"]
-    except HTTPError as exc:
-        if exc.code != 404:
-            raise
-        product_id = created_id(
-            call(
-                base_url,
-                "POST",
-                "/products",
-                {"sku": SKU, "name": "Coca-Cola can 0.33 l"},
-            )
-        )
-        print(f"created product {product_id} ({SKU})")
+    product_ids = {sku: product_id(base_url, sku, name) for sku, name in PRODUCTS.items()}
 
-    for shelf_id in STOCKED_SHELVES:
+    for shelf_id, sku in STOCKED_SHELVES.items():
         stock = call(base_url, "GET", f"/shelf-stock/shelf/{shelf_id}")
         if stock:
             continue
@@ -115,17 +117,17 @@ def seed(base_url: str) -> None:
                 "/shelf-stock",
                 {
                     "shelfId": shelf_id,
-                    "productId": product_id,
+                    "productId": product_ids[sku],
                     "quantity": 1,
                     "expirationDate": "2030-12-31",
                 },
             )
         )
-        print(f"created shelf stock {stock_id} on shelf {shelf_id}")
+        print(f"created shelf stock {stock_id} ({sku}) on shelf {shelf_id}")
 
     print(
         f"ready: warehouse {warehouse_id}, rack {rack_id}, shelves {sorted(shelf_ids)}, "
-        f"{SKU} stocked on shelves {list(STOCKED_SHELVES)}"
+        f"stock on shelves {STOCKED_SHELVES}"
     )
 
 

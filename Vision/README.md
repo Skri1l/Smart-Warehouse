@@ -65,13 +65,28 @@ and stock movement history.
 ## Model
 
 The service uses YOLO-World (`yolov8x-worldv2.pt`), an open-vocabulary detector.
-The product is described with a text prompt (`PRODUCT_PROMPTS` in
-`detect_yolo_tiled.py`, currently `soda can`), so no training is needed.
-A box that covers two or more other detections is treated as a group of
-products detected as one object and is not counted.
+Each product is described with a text prompt (`PRODUCT_PROMPTS` in
+`detect_yolo_tiled.py`, currently `soda can` and `toilet paper roll`), so no
+training is needed. A shelf holds one product, so the count is the number of
+boxes over all prompts.
 
-The COCO model used before has no "can" class and counted 1 of the 25
-labelled photos correctly. YOLO-World counts all 25 correctly.
+Every photo is detected twice, at 640 and at 1280 px (`IMAGE_SIZES`), and
+boxes found at both sizes are merged (NMS, IoU 0.5). At 1280 the small,
+distant cans are found but a large roll close to the camera is not; at 640
+it is the other way round. A box that covers two or more other detections is
+treated as a group of products detected as one object and is not counted.
+
+The COCO model used before has no "can" class and counted 1 of the 25 can
+photos correctly. On the 47 labelled photos (25 cans, 22 toilet paper):
+
+| Setting | Exact counts |
+| --- | --- |
+| `soda can`, 1280 px (before) | 25 of 25 cans |
+| `toilet paper roll`, 1280 px | 2 of 22 rolls |
+| both prompts, 640 px | 42 of 47 |
+| both prompts, 640 + 1280 px | 47 of 47 at any `CONFIDENCE` from 0.05 to 0.20 |
+
+Two sizes double the time per photo on CPU.
 
 ## Tests
 
@@ -84,7 +99,7 @@ accuracy and must not be used for training.
 python -m venv .venv
 .venv/Scripts/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 .venv/Scripts/pip install -r requirements-dev.txt
-.venv/Scripts/python -m pytest                 # all tests, ~4 min on CPU
+.venv/Scripts/python -m pytest                 # all tests, ~7 min on CPU
 .venv/Scripts/python -m pytest -m "not slow"   # without the real model
 ```
 
@@ -94,7 +109,8 @@ To see the boxes: `python detect_yolo_tiled.py tests/data/images`
 ## Current Limitations
 
 - Only products matching `PRODUCT_PROMPTS` are counted; other products need
-  their own prompt.
+  their own prompt. A new prompt must be checked on its own labelled photos:
+  `toilet paper roll` alone at 1280 px missed most rolls.
 - The detected count may differ from the actual number of products,
   especially for photos unlike the labelled set (other angles, lighting,
   tightly packed shelves).
