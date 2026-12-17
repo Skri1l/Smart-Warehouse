@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 
 from shelf_agent.config import ConfigError
-from shelf_agent.emulator.scenario import load_labels, load_scenario
+from shelf_agent.emulator.scenario import (
+    load_labels,
+    load_scenario,
+    retarget_single_shelf,
+)
 from shelf_agent.models import GroundTruth
 
 DEVICE_ROOT = Path(__file__).parents[1]
@@ -185,3 +189,24 @@ def test_bundled_webcam_scenario_is_valid() -> None:
 
     assert [(s.name, s.webcam) for s in scenario.shelves] == [("W1", 0)]
     assert scenario.backend.protocol == "device-images"
+
+
+def test_retargets_the_only_shelf_to_a_ui_created_shelf_and_key() -> None:
+    scenario = load_scenario(DEVICE_ROOT / "scenarios" / "demo" / "scenario.toml")
+
+    moved = retarget_single_shelf(scenario, shelf_id=7, device_key="shelf-b1-cam")
+
+    identity = moved.shelves[0].identity
+    assert (identity.shelf_id, identity.device_key, identity.device_id) == (
+        7,
+        "shelf-b1-cam",
+        None,
+    )
+    assert moved.shelves[0].frames == scenario.shelves[0].frames
+
+
+def test_retarget_needs_a_single_shelf() -> None:
+    scenario = load_scenario(DEVICE_ROOT / "scenarios" / "smoke" / "scenario.toml")
+
+    with pytest.raises(ConfigError, match="--only"):
+        retarget_single_shelf(scenario, shelf_id=7)

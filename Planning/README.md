@@ -38,6 +38,9 @@ Today is Monday. Over the last 4 weeks the café sold on average 10 cans of cola
 Recommendation: order 30 cans on Wednesday, needed on Thursday, with the explanation
 `Short of 30 on 2026-12-10 (Thu): need 120 = ordered 100 [B-17] + forecast 20 (average of the last 4 Thus …)…`.
 
+An example order file for the demo shelf (COCA-COLA, two orders) is [`samples/orders-demo.xlsx`](samples/orders-demo.xlsx).
+Managers upload such a file on the web UI's *Purchasing* page (*Plan purchases*).
+
 ## API
 
 `POST /planning` (multipart, part `file`, optional `dryRun=true` to calculate without saving). The response contains

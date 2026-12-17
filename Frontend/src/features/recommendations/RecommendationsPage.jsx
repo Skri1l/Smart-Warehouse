@@ -6,6 +6,7 @@ import { Button } from '../../components/Button.jsx';
 import { PageHeader } from '../../components/Card.jsx';
 import { Field } from '../../components/Field.jsx';
 import { Modal } from '../../components/Modal.jsx';
+import { PlanPurchasesDialog } from './PlanPurchasesDialog.jsx';
 import { StateView } from '../../components/StateView.jsx';
 import { formatDate, formatRelative, humanize } from '../../core/format.js';
 import { daysUntil } from '../../core/stock.js';
@@ -94,12 +95,15 @@ export default function RecommendationsPage() {
     approve,
     reject,
     modify,
+    plan,
   } = useRecommendations();
   const [editing, setEditing] = useState(null);
+  const [planning, setPlanning] = useState(false);
 
   const closeEditor = () => {
     clearActionError();
     setEditing(null);
+    setPlanning(false);
   };
 
   const newCount = rows.filter((row) => row.status === 'NEW').length;
@@ -109,8 +113,13 @@ export default function RecommendationsPage() {
       <PageHeader
         title="Purchase recommendations"
         subtitle={`${newCount} waiting for a decision. Calculated from stock and demand plans.`}
+        actions={
+          <Button variant="primary" icon="refresh" onClick={() => setPlanning(true)}>
+            Plan purchases
+          </Button>
+        }
       />
-      {actionError && !editing ? (
+      {actionError && !editing && !planning ? (
         <p className={styles.formError} role="alert">
           {actionError.message}
         </p>
@@ -120,7 +129,7 @@ export default function RecommendationsPage() {
         error={error}
         onRetry={reload}
         empty={rows.length === 0}
-        emptyText="No recommendations yet."
+        emptyText="No recommendations yet. Upload an order file with Plan purchases."
       >
         <ul className={styles.list}>
           {rows.map((row) => {
@@ -196,6 +205,14 @@ export default function RecommendationsPage() {
           onSave={async (changes) => {
             if (await modify(editing, changes)) setEditing(null);
           }}
+        />
+      ) : null}
+      {planning ? (
+        <PlanPurchasesDialog
+          busy={busyKey === 'plan'}
+          error={actionError}
+          onRun={plan}
+          onClose={closeEditor}
         />
       ) : null}
     </>

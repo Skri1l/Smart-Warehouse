@@ -25,9 +25,13 @@ import httpx
 
 from shelf_agent import __version__
 from shelf_agent.config import (
+    ACCESS_TOKEN_ENV,
+    PASSWORD_ENV,
     PROTOCOL_DEVICE_IMAGES,
     PROTOCOL_MULTIPART,
+    USERNAME_ENV,
     BackendConfig,
+    Credentials,
     DeviceIdentity,
 )
 from shelf_agent.models import Frame
@@ -110,6 +114,8 @@ class BackendClient:
         identity: Device key and shelf id; ``device_id`` may still be unknown
             until :meth:`bind` is called after registration lookup.
         transport: Custom httpx transport; tests pass ``httpx.MockTransport``.
+        credentials: Backend user for ``Authorization: Bearer``; ``None`` sends
+            only the device key.
     """
 
     def __init__(
@@ -118,9 +124,12 @@ class BackendClient:
         identity: DeviceIdentity,
         *,
         transport: httpx.BaseTransport | None = None,
+        credentials: Credentials | None = None,
     ) -> None:
         self._config = config
         self._identity = identity
+        self._credentials = credentials
+        self._token = credentials.access_token if credentials else None
         self._http = httpx.Client(
             base_url=config.base_url,
             timeout=config.timeout_s,
@@ -244,21 +253,67 @@ class BackendClient:
         return self._identity.device_id
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        can_login = self._credentials is not None and self._credentials.can_login
+        if self._token is None and can_login:
+            self._login()
+        response = self._request(method, path, **kwargs)
+        if response.status_code == 401 and can_login:
+            # The token expired (or was revoked): sign in again, retry once.
+            self._login()
+            response = self._request(method, path, **kwargs)
+
+        if response.is_success:
+            return response
+        status = response.status_code
+        hint = ""
+        if status == 401 and self._credentials is None:
+            hint = (
+                f" (the backend needs a user: set {ACCESS_TOKEN_ENV}, "
+                f"or {USERNAME_ENV} and {PASSWORD_ENV})"
+            )
+        raise BackendError(
+            f"{method} {path}: HTTP {status} {response.text[:200]}{hint}",
+            retryable=status >= 500 or status in _RETRYABLE_STATUS,
+            status_code=status,
+        )
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        if self._token:
+            headers = dict(kwargs.pop("headers", None) or {})
+            headers["Authorization"] = f"Bearer {self._token}"
+            kwargs["headers"] = headers
         try:
-            response = self._http.request(method, path, **kwargs)
+            return self._http.request(method, path, **kwargs)
         except httpx.TransportError as exc:
             raise BackendError(
                 f"{method} {path}: {type(exc).__name__}: {exc}", retryable=True
             ) from exc
 
-        if response.is_success:
-            return response
-        status = response.status_code
-        raise BackendError(
-            f"{method} {path}: HTTP {status} {response.text[:200]}",
-            retryable=status >= 500 or status in _RETRYABLE_STATUS,
-            status_code=status,
-        )
+    def _login(self) -> None:
+        """Get a fresh access token for :attr:`_credentials` (``POST /auth/login``)."""
+        assert self._credentials is not None
+        path = self._config.login_path
+        self._token = None
+        payload = {
+            "username": self._credentials.username,
+            "password": self._credentials.password,
+        }
+        response = self._request("POST", path, json=payload)
+        if not response.is_success:
+            status = response.status_code
+            raise BackendError(
+                f"POST {path}: sign-in as '{self._credentials.username}' failed: "
+                f"HTTP {status} {response.text[:200]}",
+                retryable=status >= 500 or status in _RETRYABLE_STATUS,
+                status_code=status,
+            )
+        body = _json(response)
+        token = body.get("accessToken") if isinstance(body, dict) else None
+        if not isinstance(token, str) or not token:
+            raise BackendError(
+                f"POST {path}: response has no accessToken", retryable=False
+            )
+        self._token = token
 
 
 def _parse_event_id(response: httpx.Response) -> int | None:

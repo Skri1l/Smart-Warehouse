@@ -25,4 +25,24 @@ describe('request', () => {
     unsubscribe();
     expect(listener).toHaveBeenCalledOnce();
   });
+
+  it('sends FormData to the Planning base without a JSON content type, keeping error details', async () => {
+    let contentType;
+    server.use(
+      mswHttp.post('/planning-api/planning', ({ request: req }) => {
+        contentType = req.headers.get('content-type');
+        return HttpResponse.json(
+          { status: 400, message: 'The order file is invalid', details: ['Row 2: no SKU'] },
+          { status: 400 },
+        );
+      }),
+    );
+    const body = new FormData();
+    body.append('file', 'x');
+    const error = await request('POST', '/planning', { body, base: '/planning-api' }).catch(
+      (err) => err,
+    );
+    expect(contentType ?? '').not.toContain('application/json');
+    expect(error).toMatchObject({ status: 400, details: ['Row 2: no SKU'] });
+  });
 });

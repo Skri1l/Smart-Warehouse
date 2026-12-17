@@ -76,8 +76,9 @@ Useful flags:
 | Flag | Effect |
 |---|---|
 | `--auto [--interval 5]` | Every shelf sends on its own timer until its photos run out (unattended demo) |
-| `--base-url http://host:8080` | Point at another backend (e.g. the cloud deployment) without editing the scenario |
+| `--base-url http://host:8080` | Point at another backend (e.g. the cloud deployment, `https://<host>/api/v1`) without editing the scenario |
 | `--only A2 B1` | Emulate a subset of shelves |
+| `--shelf-id N --device-key KEY` | Retarget the single emulated shelf, e.g. to a shelf and camera created in the web UI |
 | `--no-register` | Fail on unknown device keys instead of creating them with `POST /devices` |
 | `--reset-outbox` | Drop frames left undelivered by a previous run |
 | `--webcam [N]` | Every shelf photographs with webcam N (default 0) instead of replaying its frames |
@@ -95,6 +96,10 @@ python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml
 ```
 
 4. Check the result in Swagger: `GET /devices`, then `GET /image-events/device/{deviceId}`.
+
+### Backend behind Keycloak (cloud)
+
+Every backend endpoint except `/auth/*` needs a user's access token. `BackendClient` sends `Authorization: Bearer` when the environment has `SW_USERNAME` + `SW_PASSWORD` (it calls `POST /auth/login` and signs in again on `401`) or a ready `SW_ACCESS_TOKEN`. Both `emulate` and `run` read them; see [USER_GUIDE.md §4.6](USER_GUIDE.md#46-against-the-cloud-aws-or-any-backend-behind-keycloak).
 
 ### Live webcam
 
