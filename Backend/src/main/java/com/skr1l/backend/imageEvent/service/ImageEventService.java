@@ -29,4 +29,6 @@ public interface ImageEventService {
     void markAsFailed(Long id);
 
     void deleteImageEvent(Long id);
+
+    Long createCameraImageEvent(ImageEventRequestDto dto);
 }

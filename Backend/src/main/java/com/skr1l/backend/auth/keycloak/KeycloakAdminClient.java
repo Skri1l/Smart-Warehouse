@@ -2,7 +2,7 @@ package com.skr1l.backend.auth.keycloak;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.config.keycloak.KeycloakProperties;
 import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;

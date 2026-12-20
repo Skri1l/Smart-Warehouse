@@ -1,5 +1,7 @@
 package com.skr1l.backend.config;
 
+import com.skr1l.backend.config.keycloak.KeycloakProperties;
+import com.skr1l.backend.config.keycloak.KeycloakRoleConverter;
 import com.skr1l.backend.auth.session.SessionTokenResolver;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

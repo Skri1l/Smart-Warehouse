@@ -2,7 +2,7 @@ package com.skr1l.backend.auth;
 
 import com.skr1l.backend.auth.keycloak.KeycloakAdminClient;
 import com.skr1l.backend.auth.keycloak.KeycloakUser;
-import com.skr1l.backend.config.KeycloakProperties;
+import com.skr1l.backend.config.keycloak.KeycloakProperties;
 import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
