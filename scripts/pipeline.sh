@@ -4,9 +4,9 @@
 # Step-by-step guide: Documentation/PIPELINE_RUN.md
 #
 #   scripts/pipeline.sh start       everything in one go: up, then the webcam on shelf 3
-#   scripts/pipeline.sh start demo  the same with the labelled photos on shelf 2
+#   scripts/pipeline.sh start demo  the same with the labelled photos on shelves 2 and 4
 #   scripts/pipeline.sh up          start Vision, PostgreSQL and the backend, seed shelves
-#   scripts/pipeline.sh demo        emulator with the labelled Coca-Cola photos (shelf 2)
+#   scripts/pipeline.sh demo        emulator with the labelled photos (cans: shelf 2, rolls: 4)
 #   scripts/pipeline.sh webcam [N]  webcam N photographs shelf 3 (default: WEBCAM_INDEX,
 #                                   else the first camera that is not black)
 #   scripts/pipeline.sh status      devices, shelf stock and the last recognitions
