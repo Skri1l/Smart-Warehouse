@@ -10,7 +10,7 @@ from email.policy import HTTP
 import httpx
 import pytest
 
-from shelf_agent.config import BackendConfig, DeviceIdentity
+from shelf_agent.config import BackendConfig, ConfigError, Credentials, DeviceIdentity
 from shelf_agent.models import Frame, GroundTruth
 from shelf_agent.transport.client import (
     DEVICE_KEY_HEADER,
@@ -362,3 +362,93 @@ def test_registers_device_with_key_and_shelf(
     assert requests[0].url.path == "/devices"
     assert json.loads(requests[0].read()) == {"deviceKey": "test-key", "shelfId": 3}
     assert device_id == 12
+
+
+# --- bearer token (backend behind Keycloak) ---------------------------------------
+
+
+def test_sends_static_access_token_as_bearer(
+    backend_config: BackendConfig, identity: DeviceIdentity
+) -> None:
+    requests, handler = recording(httpx.Response(200, json=[]))
+    client = BackendClient(
+        backend_config,
+        identity,
+        transport=httpx.MockTransport(handler),
+        credentials=Credentials(access_token="tok"),
+    )
+
+    client.list_devices()
+
+    assert requests[0].headers["Authorization"] == "Bearer tok"
+    assert requests[0].headers[DEVICE_KEY_HEADER] == identity.device_key
+
+
+def test_signs_in_first_and_again_when_the_token_expires(
+    backend_config: BackendConfig, identity: DeviceIdentity
+) -> None:
+    requests: list[httpx.Request] = []
+    tokens = iter(["t1", "t2"])
+    valid = {"t1"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/auth/login":
+            assert json.loads(request.read()) == {"username": "u", "password": "p"}
+            return httpx.Response(200, json={"accessToken": next(tokens)})
+        auth = request.headers.get("Authorization", "")
+        if auth.removeprefix("Bearer ") not in valid:
+            return httpx.Response(401)
+        return httpx.Response(200, json=[])
+
+    client = BackendClient(
+        backend_config,
+        identity,
+        transport=httpx.MockTransport(handler),
+        credentials=Credentials(username="u", password="p"),
+    )
+
+    client.list_devices()
+    valid.clear()
+    valid.add("t2")
+    client.list_devices()
+
+    paths = [r.url.path for r in requests]
+    assert paths == ["/auth/login", "/devices", "/devices", "/auth/login", "/devices"]
+    assert requests[-1].headers["Authorization"] == "Bearer t2"
+
+
+def test_failed_sign_in_is_not_retryable(
+    backend_config: BackendConfig, identity: DeviceIdentity
+) -> None:
+    _, handler = recording(httpx.Response(401))
+    client = BackendClient(
+        backend_config,
+        identity,
+        transport=httpx.MockTransport(handler),
+        credentials=Credentials(username="u", password="bad"),
+    )
+
+    with pytest.raises(BackendError) as error:
+        client.list_devices()
+
+    assert not error.value.retryable
+    assert "sign-in" in str(error.value)
+
+
+def test_401_without_credentials_names_the_variables(
+    backend_config: BackendConfig, identity: DeviceIdentity
+) -> None:
+    _, handler = recording(httpx.Response(401))
+
+    with pytest.raises(BackendError, match="SW_ACCESS_TOKEN"):
+        client_with(handler, backend_config, identity).list_devices()
+
+
+def test_credentials_from_env() -> None:
+    assert Credentials.from_env({}) is None
+    assert Credentials.from_env({"SW_ACCESS_TOKEN": "t"}) == Credentials("t")
+    creds = Credentials.from_env({"SW_USERNAME": "u", "SW_PASSWORD": "p"})
+    assert creds is not None and creds.can_login
+    with pytest.raises(ConfigError):
+        Credentials.from_env({"SW_USERNAME": "u"})

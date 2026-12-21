@@ -115,3 +115,8 @@
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
+
+.connect {
+  margin-left: auto;
+  flex-shrink: 0;
+}

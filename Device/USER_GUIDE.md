@@ -119,6 +119,8 @@ Open Swagger UI: **http://localhost:8080/swagger-ui.html**. Everything below can
 
 ### 4.2 Create the shelves (once per database)
 
+**Easiest: in the web UI.** As a manager or admin open *Shelves → Add shelf*: pick or create the rack (the first rack also creates the warehouse), name the shelf and choose the product on it. As an admin press *Connect camera* on the new shelf: the dialog registers the device and shows the exact emulator command (`--shelf-id`, `--device-key`) and the Raspberry Pi config. The API steps below do the same.
+
 Devices are created by the emulator automatically, but **the shelves they sit on must exist**. Create a warehouse, a rack and as many shelves as the scenario needs. Each `POST` returns the new id in the response body; write the ids down.
 
 | Step | Endpoint | Request body | Returns |
@@ -198,6 +200,25 @@ With `protocol = "device-images"` every event is `PROCESSED`, `imagePath` is the
 ```
 
 After the whole demo scenario the shelf stock is `3` (the label of `25.jpg`).
+
+### 4.6 Against the cloud (AWS) or any backend behind Keycloak
+
+The backend accepts only requests of a signed-in user (Keycloak access token, role `ADMIN`, `MANAGER` or `WORKER`). The emulator signs in as that user and sends `Authorization: Bearer <token>` next to the device key. Give it the user in environment variables, never in the scenario file:
+
+| Variable | Meaning |
+|---|---|
+| `SW_USERNAME` + `SW_PASSWORD` | Recommended. The emulator calls `POST /auth/login` and signs in again when the token expires |
+| `SW_ACCESS_TOKEN` | A ready `accessToken` from `POST /auth/login`. It expires after a few minutes: fine for a quick check, not for `--auto` |
+
+The shelves must exist in the cloud database too (section 4.2, in `<AppUrl>/docs`). Then, in PowerShell:
+
+```powershell
+$env:SW_USERNAME = "manager"
+$env:SW_PASSWORD = "..."
+python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml --base-url https://3-73-179-104.sslip.io/api/v1
+```
+
+Bash: `export SW_USERNAME=manager SW_PASSWORD=...`. The `/api/v1` prefix is required: the cloud proxy forwards only that path to the backend.
 
 ## 5. Running the diploma demo
 
@@ -343,6 +364,7 @@ python -m shelf_agent run --config FILE
 | `--interval N` | Seconds between photos of one shelf in `--auto` (default: `interval_s` from the scenario) |
 | `--base-url URL` | Use another backend, e.g. `http://192.168.1.10:8080`, without editing the scenario |
 | `--only A2 B1` | Emulate only these shelves |
+| `--shelf-id N` / `--device-key KEY` | Put the (only) emulated shelf on backend shelf `N` with this device key, e.g. as shown by *Connect camera* in the web UI. A multi-shelf scenario needs `--only` |
 | `--no-register` | Don't create missing devices; stop with an error instead |
 | `--reset-outbox` | Throw away photos still queued from a previous run |
 | `--webcam [N]` | Every shelf photographs with webcam N (default 0) instead of replaying files |
@@ -357,6 +379,8 @@ Exit codes: `0` ok, `2` configuration or registration problem, `3` backend unrea
 
 | Message | Cause | Fix |
 |---|---|---|
+| `backend: GET /devices: HTTP 401 ... set SW_ACCESS_TOKEN, or SW_USERNAME and SW_PASSWORD` | The backend requires a signed-in user | Set the variables (section 4.6) |
+| `... sign-in as '...' failed: HTTP 401` / `HTTP 403` on every request | Wrong password, or the user has no role yet | Check the password; an `ADMIN` assigns a role to the user |
 | `backend: GET /devices: ConnectError ...` | Backend not running, or wrong address/port | Start the backend; check `base_url` or pass `--base-url` |
 | `backend: POST /devices: HTTP 404 ... Shelf with id N is not found` | The scenario's `shelf_id` doesn't exist in this database | Create the shelf (section 4.2) and put its id in `shelf_id` |
 | `backend: POST /devices: HTTP 409 ... already has a device` / `... already exists` | That shelf already has another device, or the key is taken | Use a free shelf, or delete the old device: `DELETE /devices/{id}` |
