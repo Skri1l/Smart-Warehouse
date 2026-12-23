@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -193,6 +194,7 @@ def test_bundled_webcam_scenario_is_valid() -> None:
 
 def test_retargets_the_only_shelf_to_a_ui_created_shelf_and_key() -> None:
     scenario = load_scenario(DEVICE_ROOT / "scenarios" / "demo" / "scenario.toml")
+    scenario = replace(scenario, shelves=scenario.shelves[:1])
 
     moved = retarget_single_shelf(scenario, shelf_id=7, device_key="shelf-b1-cam")
 
