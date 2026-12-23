@@ -93,6 +93,7 @@ when the backend starts.
 - [Database schema and ER diagrams](Documentation/database/Database-schema.md)
 - [Liquibase changelog](Backend/src/main/resources/db.changelog-master.yaml)
 - [Local setup instructions](#getting-started)
+- [Data dictionary](Documentation/database/DATA_DICTIONARY.md)
 
 ## Getting started
 
