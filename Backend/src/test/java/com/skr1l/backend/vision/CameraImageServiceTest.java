@@ -265,4 +265,31 @@ class CameraImageServiceTest {
       assertEquals(expected, images.count());
     }
   }
+
+  @Test
+  void process_shouldKeepOriginalErrorWhenImageCannotBeDeleted() {
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
+
+    RuntimeException failure =
+      new RuntimeException("Image event creation failed");
+
+    when(imageEventService.createCameraImageEvent(
+      any(ImageEventRequestDto.class)
+    )).thenAnswer(invocation -> {
+      ImageEventRequestDto dto = invocation.getArgument(0);
+      Path image = Path.of(dto.imagePath());
+      Files.delete(image);
+      Files.createDirectory(image);
+      Files.writeString(image.resolve("content"), "not empty");
+      throw failure;
+    });
+
+    RuntimeException exception = assertThrows(
+      RuntimeException.class,
+      () -> service.process(DEVICE_ID, CAPTURED_AT, file)
+    );
+
+    assertSame(failure, exception);
+  }
 }

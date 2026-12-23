@@ -74,7 +74,7 @@ jobs:
           csv=target/site/jacoco/jacoco.csv
           [ -f "$csv" ] || exit 0
           awk -F, 'NR > 1 { missed += $8; covered += $9 }
-            END { printf "### Backend tests\n\nLine coverage: **%.1f%%** (%d of %d lines, JaCoCo gate 80%%)\n",
+            END { printf "### Backend tests\n\nLine coverage: **%.1f%%** (%d of %d lines, JaCoCo gate 90%%)\n",
                   100 * covered / (missed + covered), covered, missed + covered }' "$csv" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test and coverage reports

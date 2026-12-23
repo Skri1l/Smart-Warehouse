@@ -210,12 +210,12 @@ On Windows:
 
 | Metric | Result |
 |---|---:|
-| Total tests | 544 |
-| Line coverage | 96.46% |
-| Instruction coverage | 95.68% |
-| Branch coverage | 63.89% |
-| Method coverage | 96% |
-| Minimum required line coverage | 80% |
+| Total tests | 710 |
+| Line coverage | 99.80% |
+| Instruction coverage | 99.77% |
+| Branch coverage | 99.62% |
+| Method coverage | 99.65% |
+| Minimum required line coverage | 90% |
 
 The JaCoCo HTML report is generated at:
 
@@ -239,7 +239,7 @@ npm run test:e2e
 
 Backend and frontend tests are executed automatically through GitHub Actions.
 
-The backend pipeline enforces a minimum line coverage of 80%. JaCoCo reports are published as workflow artifacts and can be downloaded from the GitHub Actions workflow run.
+The backend pipeline enforces a minimum line coverage of 90%. JaCoCo reports are published as workflow artifacts and can be downloaded from the GitHub Actions workflow run.
 
 The frontend pipeline executes unit, component, and end-to-end tests.
 

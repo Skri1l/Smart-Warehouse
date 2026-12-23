@@ -59,4 +59,10 @@ class KeycloakRoleConverterTest {
       .claim("organization", List.of("kfc"))
       .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
   }
+
+  @Test
+  void shouldReturnNoAuthoritiesWhenRolesAreNotAList() {
+    assertTrue(converter.convert(jwt(Map.of("roles", "ADMIN"))).isEmpty());
+    assertTrue(converter.convert(jwt(Map.of("other", "value"))).isEmpty());
+  }
 }

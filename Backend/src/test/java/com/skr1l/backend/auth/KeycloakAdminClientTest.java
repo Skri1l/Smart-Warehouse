@@ -6,6 +6,7 @@ import com.skr1l.backend.config.keycloak.KeycloakProperties;
 import com.skr1l.backend.exception.userExceptions.UserAlreadyExistsException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,12 +32,14 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withCreatedEntity;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class KeycloakAdminClientTest {
 
   private static final String ADMIN = "http://keycloak/admin/realms/smart-warehouse";
+  private static final String ORGANIZATIONS = ADMIN + "/organizations?briefRepresentation=true&first=0&max=1000";
   private static final String TOKEN_URI = "http://keycloak/realms/smart-warehouse/protocol/openid-connect/token";
 
   private MockRestServiceServer server;
@@ -187,5 +190,178 @@ class KeycloakAdminClientTest {
       .andExpect(method(HttpMethod.POST))
       .andExpect(content().string(org.hamcrest.Matchers.containsString("grant_type=client_credentials")))
       .andRespond(withSuccess("{\"access_token\":\"" + token + "\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+  }
+
+  @Test
+  void findOrganizationIdShouldSkipOrganizationsWithOtherAliases() {
+    expectToken("svc-token");
+    server.expect(requestTo(ORGANIZATIONS)).andRespond(withSuccess("""
+      [{"id":"org-1","alias":"mcdonalds","enabled":true},
+       {"id":"org-2","alias":"kfc","enabled":true}]
+      """, MediaType.APPLICATION_JSON));
+
+    assertEquals(Optional.of("org-2"), client.findOrganizationId("kfc"));
+  }
+
+  @Test
+  void findOrganizationIdShouldBeEmptyForEmptyResponse() {
+    expectToken("svc-token");
+    server.expect(requestTo(ORGANIZATIONS)).andRespond(withSuccess());
+
+    assertEquals(Optional.empty(), client.findOrganizationId("kfc"));
+  }
+
+  @Test
+  void createUserShouldRejectResponseWithoutLocation() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/users")).andRespond(withStatus(HttpStatus.CREATED));
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.createUser("worker", "w@example.com", "password"));
+  }
+
+  @Test
+  void createUserShouldReportInvalidData() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/users")).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+
+    assertStatus(HttpStatus.BAD_REQUEST, () -> client.createUser("worker", "w@example.com", "password"));
+  }
+
+  @Test
+  void createUserShouldReportOtherRejectionsAsBadGateway() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/users")).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.createUser("worker", "w@example.com", "password"));
+  }
+
+  @Test
+  void deleteUserShouldCallAdminApi() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/users/user-1"))
+      .andExpect(method(HttpMethod.DELETE))
+      .andExpect(header("Authorization", "Bearer svc-token"))
+      .andRespond(withNoContent());
+
+    client.deleteUser("user-1");
+    server.verify();
+  }
+
+  @Test
+  void membersShouldBeEmptyForEmptyResponse() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/organizations/org-1/members?first=0&max=1000")).andRespond(withSuccess());
+
+    assertEquals(List.of(), client.members("org-1"));
+  }
+
+  @Test
+  void memberShouldReturnUserOfOrganization() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/organizations/org-1/members/u1"))
+      .andRespond(withSuccess("{\"id\":\"u1\",\"username\":\"anna\",\"email\":\"a@x\"}", MediaType.APPLICATION_JSON));
+
+    assertEquals(Optional.of(new KeycloakUser("u1", "anna", "a@x")), client.member("org-1", "u1"));
+  }
+
+  @Test
+  void memberShouldReportOtherRejectionsAsBadGateway() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/organizations/org-1/members/u1")).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.member("org-1", "u1"));
+  }
+
+  @Test
+  void realmRolesShouldBeEmptyForEmptyResponse() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/users/user-1/role-mappings/realm")).andRespond(withSuccess());
+
+    assertEquals(Set.of(), client.realmRoles("user-1"));
+  }
+
+  @Test
+  void emptyRoleListShouldNotCallIdentityProvider() {
+    client.assignRealmRoles("user-1", List.of());
+    client.removeRealmRoles("user-1", List.of());
+
+    server.verify();
+  }
+
+  @Test
+  void assignRealmRolesShouldRejectUnknownRole() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/roles/MANAGER")).andRespond(withSuccess());
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.assignRealmRoles("user-1", List.of("MANAGER")));
+  }
+
+  @Test
+  void failedAdminCallShouldBeReportedAsUnavailable() {
+    expectToken("svc-token");
+    server.expect(requestTo(ADMIN + "/users/user-1")).andRespond(withServerError());
+
+    assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> client.deleteUser("user-1"));
+  }
+
+  @Test
+  void rejectedServiceClientShouldBeReportedAsBadGateway() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.deleteUser("user-1"));
+  }
+
+  @Test
+  void failedTokenRequestShouldBeReportedAsUnavailable() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withServerError());
+
+    assertStatus(HttpStatus.SERVICE_UNAVAILABLE, () -> client.deleteUser("user-1"));
+  }
+
+  @Test
+  void emptyTokenResponseShouldBeRejected() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withSuccess());
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.deleteUser("user-1"));
+  }
+
+  @Test
+  void tokenResponseWithoutTokenShouldBeRejected() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+    assertStatus(HttpStatus.BAD_GATEWAY, () -> client.deleteUser("user-1"));
+  }
+
+  @Test
+  void tokenWithoutLifetimeShouldBeReused() {
+    server.expect(once(), requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"svc-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(ADMIN + "/users/user-1")).andRespond(withNoContent());
+    server.expect(requestTo(ADMIN + "/users/user-2")).andRespond(withNoContent());
+
+    client.deleteUser("user-1");
+    client.deleteUser("user-2");
+    server.verify();
+  }
+
+  @Test
+  void tokenCloseToExpirationShouldBeRequestedAgain() {
+    server.expect(requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"short\",\"expires_in\":20}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(ADMIN + "/users/user-1"))
+      .andExpect(header("Authorization", "Bearer short"))
+      .andRespond(withNoContent());
+    expectToken("fresh");
+    server.expect(requestTo(ADMIN + "/users/user-2"))
+      .andExpect(header("Authorization", "Bearer fresh"))
+      .andRespond(withNoContent());
+
+    client.deleteUser("user-1");
+    client.deleteUser("user-2");
+    server.verify();
+  }
+
+  private void assertStatus(HttpStatus expected, Executable action) {
+    assertEquals(expected, assertThrows(ResponseStatusException.class, action).getStatusCode());
   }
 }

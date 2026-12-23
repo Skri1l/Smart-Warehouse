@@ -2,6 +2,9 @@ package com.skr1l.backend.company;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -12,6 +15,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CompanyTenantResolverTest {
@@ -73,5 +77,47 @@ class CompanyTenantResolverTest {
       .claim("organization", organizations)
       .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
     SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+  }
+
+  @Test
+  void companyModeShouldOverrideTokenOnlyInsideTheAction() {
+    authenticate(List.of("kfc"));
+
+    assertEquals("mcdonalds", CompanyTenantResolver.asCompany("mcdonalds", resolver::resolveCurrentTenantIdentifier));
+    assertEquals("kfc", resolver.resolveCurrentTenantIdentifier());
+  }
+
+  @Test
+  void nestedCompanyModeShouldRestoreOuterCompany() {
+    String restored = CompanyTenantResolver.asCompany("kfc", () -> {
+      assertEquals("mcdonalds",
+        CompanyTenantResolver.asCompany("mcdonalds", resolver::resolveCurrentTenantIdentifier));
+      return resolver.resolveCurrentTenantIdentifier();
+    });
+
+    assertEquals("kfc", restored);
+    assertEquals(CompanyTenantResolver.NO_COMPANY, resolver.resolveCurrentTenantIdentifier());
+  }
+
+  @Test
+  void companyModeShouldBeClearedAfterFailure() {
+    assertThrows(IllegalStateException.class, () -> CompanyTenantResolver.asCompany("kfc", () -> {
+      throw new IllegalStateException("failure");
+    }));
+
+    assertEquals(CompanyTenantResolver.NO_COMPANY, resolver.resolveCurrentTenantIdentifier());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", " ", CompanyTenantResolver.SYSTEM, CompanyTenantResolver.NO_COMPANY})
+  void companyModeShouldRejectMissingAndReservedCompanies(String company) {
+    assertThrows(IllegalArgumentException.class,
+      () -> CompanyTenantResolver.asCompany(company, resolver::resolveCurrentTenantIdentifier));
+  }
+
+  @Test
+  void existingSessionsShouldNotBeValidated() {
+    assertFalse(resolver.validateExistingCurrentSessions());
   }
 }

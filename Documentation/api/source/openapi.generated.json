@@ -16,7 +16,7 @@
   "tags": [
     {
       "name": "Authentication",
-      "description": "Sign-in and self-registration"
+      "description": "Sign-in and self-registration through the identity provider"
     },
     {
       "name": "Racks",
@@ -69,6 +69,14 @@
     {
       "name": "Demand Plans",
       "description": "Demand plan management API"
+    },
+    {
+      "name": "Company members",
+      "description": "Company admin approves registered users and manages their roles"
+    },
+    {
+      "name": "Planning data",
+      "description": "Data exchange with the Planning service (MANAGER or ADMIN)"
     }
   ],
   "paths": {
@@ -2197,7 +2205,8 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/CameraImageResponseDto"
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }
@@ -2286,13 +2295,13 @@
         "tags": [
           "Authentication"
         ],
-        "summary": "Register a new user",
+        "summary": "Register a new user in a company",
         "operationId": "register",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserRequestDTO"
+                "$ref": "#/components/schemas/RegisterRequestDto"
               }
             }
           },
@@ -2310,7 +2319,7 @@
             }
           },
           "400": {
-            "description": "Invalid request data",
+            "description": "Invalid request data or unknown company",
             "content": {
               "*/*": {
                 "schema": {
@@ -2330,7 +2339,8 @@
             }
           }
         },
-        "security": []
+        "security": [],
+        "description": "The user joins the company without a role and gets access after the company admin assigns one"
       }
     },
     "/auth/logout": {
@@ -4490,6 +4500,224 @@
           }
         ]
       }
+    },
+    "/company/members/{userId}/role": {
+      "put": {
+        "tags": [
+          "Company members"
+        ],
+        "summary": "Give a company member exactly one role",
+        "operationId": "changeRole",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChangeRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Role changed",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyMemberDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The user is not a member of the admin's company",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyMemberDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An admin cannot change their own role",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyMemberDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Company members"
+        ],
+        "summary": "Take all roles away from a company member",
+        "operationId": "revokeRoles",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Roles removed"
+          },
+          "404": {
+            "description": "The user is not a member of the admin's company"
+          },
+          "409": {
+            "description": "An admin cannot change their own role"
+          }
+        }
+      }
+    },
+    "/planning/recommendations": {
+      "post": {
+        "tags": [
+          "Planning data"
+        ],
+        "summary": "Store the recommendations of a planning run",
+        "description": "Creates or updates open (NEW) recommendations, removes open ones the run no longer needs and never changes recommendations a manager has already decided on.",
+        "operationId": "importRecommendations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanningRecommendationBatchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recommendations stored",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningImportResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or duplicate recommendations",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningImportResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/planning/snapshot": {
+      "get": {
+        "tags": [
+          "Planning data"
+        ],
+        "summary": "Get stock batches and daily sales history for planning",
+        "description": "Sales are outgoing stock movements except transfers and write-offs, summed per day in [historyFrom, historyTo). Batches are active shelf stock merged by expiration date.",
+        "operationId": "getSnapshot",
+        "parameters": [
+          {
+            "name": "sku",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "historyFrom",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "historyTo",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Snapshot returned; unknown SKUs are listed in unknownSkus",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningSnapshotDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty SKU list or invalid history period",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningSnapshotDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/company/members": {
+      "get": {
+        "tags": [
+          "Company members"
+        ],
+        "summary": "List members of the admin's company with their roles; role is null for users waiting for approval",
+        "operationId": "getMembers",
+        "responses": {
+          "200": {
+            "description": "Members returned",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompanyMemberDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4751,6 +4979,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "orderDate": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -4800,6 +5032,11 @@
           },
           "description": {
             "type": "string"
+          },
+          "shelfLifeDays": {
+            "type": "integer",
+            "format": "int32",
+            "exclusiveMinimum": 0
           }
         },
         "required": [
@@ -4822,6 +5059,10 @@
           },
           "description": {
             "type": "string"
+          },
+          "shelfLifeDays": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -5027,35 +5268,6 @@
           "deviceId",
           "imagePath"
         ]
-      },
-      "CameraImageResponseDto": {
-        "type": "object",
-        "properties": {
-          "imageEventId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "recognitionResultId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "shelfId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "previousQuantity": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "quantityDelta": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
       },
       "LoginRequestDto": {
         "type": "object",
@@ -5287,6 +5499,228 @@
               "WORKER",
               "MANAGER"
             ]
+          }
+        }
+      },
+      "RoleChangeRequestDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WORKER",
+              "MANAGER"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "CompanyMemberDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "WORKER",
+              "MANAGER"
+            ]
+          }
+        }
+      },
+      "PlanningRecommendationBatchDto": {
+        "type": "object",
+        "properties": {
+          "skus": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanningRecommendationDto"
+            }
+          }
+        },
+        "required": [
+          "recommendations",
+          "skus"
+        ]
+      },
+      "PlanningRecommendationDto": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "exclusiveMinimum": 0
+          },
+          "orderDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "requiredBy": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "orderDate",
+          "reason",
+          "requiredBy",
+          "sku"
+        ]
+      },
+      "PlanningImportResultDto": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unknownSkus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RegisterRequestDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 1
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1
+          },
+          "companyAlias": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "companyAlias",
+          "email",
+          "password",
+          "username"
+        ]
+      },
+      "DailySalesDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PlanningProductDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shelfLifeDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockBatchDto"
+            }
+          },
+          "salesHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailySalesDto"
+            }
+          }
+        }
+      },
+      "PlanningSnapshotDto": {
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanningProductDto"
+            }
+          },
+          "unknownSkus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "StockBatchDto": {
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expirationDate": {
+            "type": "string",
+            "format": "date"
           }
         }
       }

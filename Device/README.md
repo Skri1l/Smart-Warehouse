@@ -181,11 +181,12 @@ Content-Type: application/json
 POST /devices/1/images?capturedAt=2026-10-08T19:56:34.239
 Content-Type: multipart/form-data   (part "file" = the image)
 
-200 {"imageEventId": 5, "recognitionResultId": 5, "shelfId": 2,
-     "previousQuantity": 13, "quantity": 12, "quantityDelta": -1}
+202 5        (ID of the image event)
 ```
 
-The backend forwards the image to the Vision service (`POST /recognize`) and sets the shelf's single `ShelfStock.quantity` to the count. Recognition takes several seconds on CPU and the backend waits up to 180 s for Vision, so the demo sets `timeout_s = 210`: longer than the backend, so the agent never disconnects before the backend answers. Errors: `502` if Vision fails or times out (retried, the frame stays queued); `409` for an inactive device, a shelf without exactly one stock record, or a frame captured no later than the last processed one (dropped, since resending cannot fix it). The mock server reproduces the `502` (`--vision-failures N`) and the inactive/stale `409`s. With `--vision-url http://127.0.0.1:8000` it also forwards each photo to a running Vision service and returns its count as `quantity`, so the emulator prints `recognised xN` without the backend.
+The backend saves the image, answers `202` and processes it in the background through Kafka: it sends the image to the Vision service (`POST /recognize`) and sets the shelf's single `ShelfStock.quantity` to the count. The answer therefore has no quantity; follow the result with `GET /image-events/{id}` (`processingStatus`). A Vision failure, an inactive device, a shelf without exactly one stock record, or a frame captured no later than the last processed one no longer reaches the agent as `502` or `409`: the stock stays unchanged and the reason is in the backend log.
+
+The mock server still reproduces the earlier synchronous protocol: `200` with the quantity, `502` (`--vision-failures N`) and the inactive/stale `409`s. With `--vision-url http://127.0.0.1:8000` it also forwards each photo to a running Vision service and returns its count as `quantity`, so the emulator prints `recognised xN` without the backend.
 
 `protocol = "multipart"` switches to the RFC-0001 upload of the image itself (`POST /api/v1/device-events/images`, `X-Device-Key` header, `clientEventId`, UTC `capturedAt`). The mock server supports it; the backend does not yet.
 

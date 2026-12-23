@@ -34,15 +34,15 @@ then follow the tutorial [Connect a shelf camera](${REPO}/Documentation/api/tuto
 | Base URL | \`http://localhost:8080\` when run locally. All paths start at the root (no \`/api/v1\` prefix yet). |
 | Format | JSON (\`application/json\`) in and out; camera photos are \`multipart/form-data\`. |
 | Authentication | JWT bearer token issued by Keycloak. Get it from \`POST /auth/login\` (the backend exchanges the credentials with Keycloak; public, as are \`POST /auth/register\` and \`POST /auth/logout\`) and send \`Authorization: Bearer <token>\` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. The web UI uses the HttpOnly cookie \`SW_SESSION\` that \`POST /auth/login\` sets instead of the header (ADR-0012). |
-| Roles | The token carries the user's Keycloak realm roles (\`WORKER\`, \`MANAGER\`, \`ADMIN\`). \`/planning/**\` is limited to \`MANAGER\` and \`ADMIN\` (403 otherwise); every other endpoint accepts any signed-in user. |
-| Create | \`POST\` returns **201** and the new resource **ID as a bare number** (e.g. \`7\`), not the object. Fetch it with \`GET /{resource}/{id}\`. |
+| Roles | The token carries the user's Keycloak realm roles (\`WORKER\`, \`MANAGER\`, \`ADMIN\`). \`/planning/**\` is limited to \`MANAGER\` and \`ADMIN\`; \`/users/**\` and \`/company/**\` to \`ADMIN\`; every other endpoint needs any of the three roles. Otherwise the answer is 403. Each company sees only its own data. |
+| Create | \`POST\` returns **201** and the new resource **ID as a bare number** (e.g. \`7\`), not the object. Fetch it with \`GET /{resource}/{id}\`. The camera photo upload is asynchronous and returns **202** with the image event ID. |
 | Update / delete | \`PUT\` replaces the whole resource and returns it (**200**); \`DELETE\` and status actions (\`PATCH …/activate\`) return **204** with no body. |
 | Lists | Plain JSON arrays, not paginated yet. |
 | Dates | \`date\` = \`YYYY-MM-DD\`; \`date-time\` = \`YYYY-MM-DDThh:mm:ss\` in server local time, without a timezone. |
 
 ## Errors
 
-Business errors (not found, conflict, Vision failure) use \`ErrorResponse\`:
+Business errors (not found, conflict, identity provider failure) use \`ErrorResponse\`:
 
 \`\`\`json
 { "status": 404, "message": "Product is not found" }
@@ -60,12 +60,14 @@ parameter type, missing parameter, wrong content type) use the Spring Boot error
 | Status | Meaning | Body |
 |---|---|---|
 | 400 | Invalid JSON, failed validation (\`@NotBlank\`, \`@Positive\`, \`@FutureOrPresent\`…), wrong or missing parameter | \`SpringErrorResponse\` |
-| 401 | No token, a malformed or expired token, or wrong credentials on \`POST /auth/login\`. **Empty body**; the reason is in the \`WWW-Authenticate\` header | — |
+| 401 | No token, or a malformed or expired one. **Empty body**; the reason is in the \`WWW-Authenticate\` header | — |
+| 401 | Wrong credentials on \`POST /auth/login\` | \`ErrorResponse\` |
+| 403 | The user has no role yet, or the role is not allowed to call the endpoint. **Empty body** (\`ErrorResponse\` on \`POST /auth/login\`) | — |
 | 404 | The resource or a referenced resource (e.g. \`productId\`) does not exist | \`ErrorResponse\` |
 | 409 | Duplicate (SKU, device key, user e-mail/username, warehouse name + address) or a state conflict | \`ErrorResponse\` |
 | 415 | Wrong \`Content-Type\` (e.g. JSON sent to the photo upload) | \`SpringErrorResponse\` |
 | 500 | Unexpected server error | \`SpringErrorResponse\` |
-| 502 | The Vision service is unreachable or returned an invalid count | \`ErrorResponse\` |
+| 503 | Keycloak is unreachable (sign-in, registration, company members) | \`ErrorResponse\` |
 `.trim(),
     license: { name: 'Proprietary — see LICENSE', url: `${REPO}/LICENSE` },
 };
@@ -94,14 +96,18 @@ const TAGS = {
     Devices:
         'Shelf cameras (Raspberry Pi agents). A device is created `INACTIVE`; it becomes `ACTIVE` with `activate` or its first `heartbeat`.',
     'Camera Images':
-        'Photo upload from a shelf camera. The backend saves the photo, asks the Vision service to count items and updates stock in one step.',
+        'Photo upload from a shelf camera. The backend saves the photo and answers 202; counting items with the Vision service and updating stock happen in the background through Kafka.',
     'Image Events': 'Every photo received from a camera, with its processing status.',
     'Recognition Results': 'What the Vision service saw on a photo: detected quantity, change and status.',
     'Demand Plans': 'Expected demand: how many units of a product are needed by a date.',
     'Replenishment Recommendations':
         'Suggested purchases calculated from stock and demand. A manager approves, rejects or edits them.',
+    'Planning data':
+        'Data exchange with the Planning service: stock batches and sales history out, purchase recommendations in. `MANAGER` or `ADMIN` only.',
     'Purchase Orders': 'Orders placed from an approved recommendation (one order per recommendation).',
-    Users: 'Users of the web UI. Roles: `WORKER`, `MANAGER`, `ADMIN`. New users are `WORKER`/`ACTIVE`.',
+    'Company members':
+        'Users of the admin\'s company in Keycloak: approve registered users and manage their roles. `ADMIN` only.',
+    Users: '`ADMIN` only. Users of the web UI. Roles: `WORKER`, `MANAGER`, `ADMIN`. New users are `WORKER`/`ACTIVE`.',
 };
 
 spec.tags = Object.entries(TAGS).map(([name, description]) => ({ name, description }));
@@ -112,8 +118,8 @@ if (!spec.components.securitySchemes?.bearerAuth) throw new Error('bearerAuth sc
 spec.components.securitySchemes.bearerAuth.description = `
 JWT access token from \`POST /auth/login\`, sent as \`Authorization: Bearer <token>\`.
 The web UI sends the same token in the HttpOnly session cookie \`SW_SESSION\` instead.
-Signed with HS256, issuer \`smart-warehouse\`, valid for 15 minutes. Claims: \`sub\` (username),
-\`roles\` (e.g. \`["ROLE_WORKER"]\`), \`iat\`, \`exp\`.`.trim();
+Signed by Keycloak with RS256, valid for 15 minutes. Claims the backend uses: \`sub\` (Keycloak user ID),
+\`preferred_username\`, \`email\`, \`realm_access.roles\` (e.g. \`["WORKER"]\`), \`organization\` (company alias), \`iss\`, \`exp\`.`.trim();
 for (const path of ['/auth/login', '/auth/register', '/auth/logout']) {
     if (JSON.stringify(spec.paths[path]?.post?.security) !== '[]') throw new Error(`${path} must be public`);
 }
@@ -128,6 +134,12 @@ if (spec.paths['/racks/{rackId}']) {
     spec.paths['/racks/{id}'] = { ...spec.paths['/racks/{id}'], ...renamed };
     delete spec.paths['/racks/{rackId}'];
 }
+// DeviceImageController answers 202, but has no @ApiResponse, so springdoc reports the default 200.
+const upload = spec.paths['/devices/{deviceId}/images'].post;
+if (upload.responses['200']) {
+    upload.responses['202'] = upload.responses['200'];
+    delete upload.responses['200'];
+}
 spec['x-tagGroups'] = [
     { name: 'Warehouse layout', tags: ['Warehouses', 'Racks', 'Shelves'] },
     { name: 'Catalogue & stock', tags: ['Products', 'Shelf Stock', 'Stock', 'Stock Movements'] },
@@ -137,9 +149,9 @@ spec['x-tagGroups'] = [
     },
     {
         name: 'Purchasing',
-        tags: ['Demand Plans', 'Replenishment Recommendations', 'Purchase Orders'],
+        tags: ['Demand Plans', 'Planning data', 'Replenishment Recommendations', 'Purchase Orders'],
     },
-    { name: 'Administration', tags: ['Authentication', 'Users'] },
+    { name: 'Administration', tags: ['Authentication', 'Company members', 'Users'] },
 ];
 
 // ---------------------------------------------------------------- schemas
@@ -196,11 +208,15 @@ const SCHEMA_DOCS = {
         fields: { status: '`INACTIVE` shelves are hidden from operations until activated.' },
     },
     ProductRequestDto: {
-        example: { sku: 'SKU-1001', name: 'Milk 1L', description: 'UHT milk 3.2%, 1 litre carton' },
-        fields: { sku: 'Stock keeping unit. Unique across the catalogue.' },
+        example: { sku: 'SKU-1001', name: 'Milk 1L', description: 'UHT milk 3.2%, 1 litre carton', shelfLifeDays: 180 },
+        fields: {
+            sku: 'Stock keeping unit. Unique within the company.',
+            shelfLifeDays: 'How many days the product stays usable. Optional; must be > 0.',
+        },
     },
     ProductResponseDto: {
-        example: { id: 1, sku: 'SKU-1001', name: 'Milk 1L', description: 'UHT milk 3.2%, 1 litre carton' },
+        example: { id: 1, sku: 'SKU-1001', name: 'Milk 1L', description: 'UHT milk 3.2%, 1 litre carton', shelfLifeDays: 180 },
+        fields: { shelfLifeDays: 'How many days the product stays usable; `null` if not set.' },
     },
     ShelfStockRequestDto: {
         example: { shelfId: 1, productId: 1, quantity: 24, expirationDate: '2026-12-20' },
@@ -239,21 +255,6 @@ const SCHEMA_DOCS = {
     DeviceResponseDto: {
         example: { id: 1, deviceKey: 'shelf-a1-cam', status: 'ACTIVE', lastSeenAt: '2026-11-23T10:15:02', shelfId: 1 },
         fields: { lastSeenAt: 'Last heartbeat or photo; `null` until the camera first reports.' },
-    },
-    CameraImageResponseDto: {
-        example: {
-            imageEventId: 1,
-            recognitionResultId: 1,
-            shelfId: 1,
-            previousQuantity: 24,
-            quantity: 20,
-            quantityDelta: -4,
-        },
-        fields: {
-            previousQuantity: 'Shelf stock before this photo.',
-            quantity: 'Units counted by the Vision service; the shelf stock is set to this value.',
-            quantityDelta: '`quantity - previousQuantity`. A non-zero delta creates a `CAMERA` stock movement.',
-        },
     },
     ImageEventRequestDto: {
         example: { deviceId: 1, imagePath: 'uploads/camera/2f6c0a8e.image', capturedAt: '2026-11-23T10:15:00' },
@@ -307,7 +308,9 @@ const SCHEMA_DOCS = {
             reason: 'Below minimum stock',
             status: 'NEW',
             createdAt: '2026-11-23T10:20:00',
+            orderDate: '2026-11-30',
         },
+        fields: { orderDate: 'When to place the order so it arrives by `requiredBy`. Set by the Planning service; `null` for recommendations created by hand.' },
     },
     PurchaseOrderRequestDto: {
         example: { recommendationId: 1, quantity: 40 },
@@ -320,11 +323,93 @@ const SCHEMA_DOCS = {
         example: { email: 'anna@example.com', username: 'anna', password: 'S3cure-passw0rd' },
         fields: { password: 'Plain text in the request; stored as a BCrypt hash, never returned.' },
     },
+    RegisterRequestDto: {
+        example: { email: 'anna@example.com', username: 'anna', password: 'S3cure-passw0rd', companyAlias: 'mcdonalds' },
+        fields: { companyAlias: 'Alias of an existing company (Keycloak organization) the user joins.' },
+    },
+    RoleChangeRequestDto: { example: { role: 'WORKER' } },
+    CompanyMemberDto: {
+        example: { id: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77', username: 'anna', email: 'anna@example.com', role: 'WORKER' },
+        fields: {
+            id: 'Keycloak user ID.',
+            role: 'Highest role of the member; `null` while the user waits for approval.',
+        },
+    },
+    PlanningSnapshotDto: {
+        example: {
+            products: [
+                {
+                    productId: 1,
+                    sku: 'SKU-1001',
+                    name: 'Milk 1L',
+                    shelfLifeDays: 180,
+                    batches: [{ quantity: 24, expirationDate: '2026-12-20' }],
+                    salesHistory: [{ date: '2026-11-20', quantity: 10 }],
+                },
+            ],
+            unknownSkus: ['SKU-9999'],
+        },
+        fields: { unknownSkus: 'Requested SKUs that are not in the catalogue.' },
+    },
+    PlanningProductDto: {
+        example: {
+            productId: 1,
+            sku: 'SKU-1001',
+            name: 'Milk 1L',
+            shelfLifeDays: 180,
+            batches: [{ quantity: 24, expirationDate: '2026-12-20' }],
+            salesHistory: [{ date: '2026-11-20', quantity: 10 }],
+        },
+        fields: {
+            batches: 'Active shelf stock, merged by expiry date.',
+            salesHistory: 'Units sold per day; days without sales are not listed.',
+        },
+    },
+    StockBatchDto: { example: { quantity: 24, expirationDate: '2026-12-20' } },
+    DailySalesDto: { example: { date: '2026-11-20', quantity: 10 } },
+    PlanningRecommendationBatchDto: {
+        example: {
+            skus: ['SKU-1001'],
+            recommendations: [
+                {
+                    sku: 'SKU-1001',
+                    quantity: 30,
+                    orderDate: '2026-12-04',
+                    requiredBy: '2026-12-05',
+                    reason: 'Short of 30 on 2026-12-05',
+                },
+            ],
+        },
+        fields: {
+            skus: 'Every SKU the run planned. Open recommendations of these SKUs that are missing from the batch are removed.',
+        },
+    },
+    PlanningRecommendationDto: {
+        example: {
+            sku: 'SKU-1001',
+            quantity: 30,
+            orderDate: '2026-12-04',
+            requiredBy: '2026-12-05',
+            reason: 'Short of 30 on 2026-12-05',
+        },
+        fields: {
+            quantity: 'Must be > 0.',
+            orderDate: 'Not after `requiredBy`.',
+            requiredBy: 'Today or later. One recommendation per SKU and day.',
+        },
+    },
+    PlanningImportResultDto: {
+        example: { created: 1, updated: 0, skipped: 0, removed: 0, unknownSkus: [] },
+        fields: {
+            skipped: 'Left unchanged because a manager has already decided on them.',
+            removed: 'Open recommendations deleted because the run no longer needs them.',
+        },
+    },
     LoginRequestDto: { example: { username: 'anna', password: 'S3cure-passw0rd' } },
     LoginResponseDto: {
         example: {
             accessToken:
-                'eyJraWQiOiJWQS1PU2V5cllrU2N0bVJobzZKVlBrWHl5UExQQnZMaExRRnlHS1NNVTZNIiwiYWxnIjoiSFMyNTYifQ.eyJpc3MiOiJzbWFydC13YXJlaG91c2UiLCJzdWIiOiJhbm5hIiwiZXhwIjoxNzk1NTQ3MTI3LCJpYXQiOjE3OTU1NDYyMjcsInJvbGVzIjpbIlJPTEVfV09SS0VSIl19.signature',
+                'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJwcmVmZXJyZWRfdXNlcm5hbWUiOiJhbm5hIn0.signature',
             expiresIn: 899,
             id: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77',
             username: 'anna',
@@ -379,6 +464,7 @@ const NOT_FOUND = {
     'Demand Plans': 'Demand plan with id 42 is not found',
     'Replenishment Recommendations': 'Replenishment recommendation with id 42 is not found',
     'Purchase Orders': 'Purchase order with id 42 is not found',
+    'Company members': 'Company member is not found',
     Users: 'User is not found',
 };
 /** On create/update a 404 usually means a referenced ID (productId, shelfId…) is wrong. */
@@ -404,6 +490,8 @@ const CONFLICT = {
     createUser: 'User with that email already exists',
     register: 'User with that username or email already exists',
     updateUser: 'User with that username already exists',
+    changeRole: 'You cannot change your own role',
+    revokeRoles: 'You cannot change your own role',
     createPurchaseOrder: 'Purchase order for recommendation with id 1 already exists',
 };
 
@@ -429,6 +517,19 @@ const UNAUTHORIZED_HEADERS = {
     },
 };
 
+const FORBIDDEN_HEADERS = {
+    'WWW-Authenticate': {
+        description: '`Bearer error="insufficient_scope"` with a description.',
+        schema: { type: 'string' },
+    },
+};
+/** Mirrors SecurityConfig. */
+const forbiddenDescription = (path) => {
+    if (path.startsWith('/planning/')) return 'The user is not a `MANAGER` or `ADMIN`. Empty body.';
+    if (path.startsWith('/company/') || path.startsWith('/users')) return 'The user is not an `ADMIN`. Empty body.';
+    return 'The user has no role or company yet. Empty body.';
+};
+
 const OP_DOCS = {
     login: {
         description: `
@@ -444,9 +545,13 @@ curl -X POST http://localhost:8080/auth/login \
   -d '{"username":"anna","password":"S3cure-passw0rd"}'
 \`\`\``.trim(),
         responseDescriptions: {
-            401: 'Wrong username or password, or the user is `BLOCKED`. Empty body.',
+            401: 'Wrong username or password, or the user is `BLOCKED`.',
+            403: 'The user has no role yet.',
+            503: 'Keycloak is unavailable.',
         },
         responses: {
+            401: errorBody(401, 'Wrong username or password'),
+            403: errorBody(403, 'User has no role yet: ask the company admin to assign one'),
             503: errorBody(503, 'Identity provider is unavailable'),
         },
     },
@@ -461,53 +566,105 @@ curl -X POST http://localhost:8080/auth/login \
     register: {
         description:
             'Creates a user in Keycloak, adds it to the company given by `companyAlias` and returns its Keycloak ID. The user gets no role: sign-in answers 403 until the company admin assigns one. E-mail and username must be unique.',
-        responses: { 201: 'User registered. The body is the ID of the new user in Keycloak (a UUID string).' },
+        responses: {
+            201: 'User registered. The body is the ID of the new user in Keycloak (a UUID string).',
+            503: errorBody(503, 'Identity provider is unavailable'),
+        },
+        responseDescriptions: {
+            400: 'A field is missing or blank. An unknown `companyAlias` is also 400, with an `ErrorResponse` body (`Unknown company`).',
+            503: 'Keycloak is unavailable.',
+        },
         successExample: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77',
+    },
+    getMembers: {
+        description:
+            'All users of the admin\'s company, read from Keycloak. `role` is `null` for users who registered and still wait for a role.',
+        responses: { 503: errorBody(503, 'Identity provider is unavailable') },
+        responseDescriptions: { 503: 'Keycloak is unavailable.' },
+    },
+    changeRole: {
+        description: 'Replaces every application role of the member with the given one.',
+        params: { userId: 'Keycloak user ID (from `GET /company/members`).' },
+        paramExamples: { userId: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77' },
+        responses: { 503: errorBody(503, 'Identity provider is unavailable') },
+        responseDescriptions: { 503: 'Keycloak is unavailable.' },
+    },
+    revokeRoles: {
+        description: 'The user stays in the company but gets 403 on every endpoint until a new role is assigned.',
+        params: { userId: 'Keycloak user ID (from `GET /company/members`).' },
+        paramExamples: { userId: '3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77' },
+        responses: { 503: errorBody(503, 'Identity provider is unavailable') },
+        responseDescriptions: { 503: 'Keycloak is unavailable.' },
+    },
+    getSnapshot: {
+        params: {
+            sku: 'Product SKU; repeat for several.',
+            historyFrom: 'First day of the sales history (inclusive).',
+            historyTo: 'End of the sales history (exclusive), at most 366 days after `historyFrom`.',
+        },
+        responseDescriptions: {
+            400: 'A parameter is missing or malformed. A blank SKU or an invalid history period is also 400, with an `ErrorResponse` body (`historyFrom must be before historyTo`).',
+        },
+    },
+    importRecommendations: {
+        responseDescriptions: {
+            400: 'A field fails validation. Duplicates and wrong dates (`requiredBy` in the past, `orderDate` after `requiredBy`) are also 400, with an `ErrorResponse` body.',
+        },
     },
     uploadImage: {
         summary: 'Upload a shelf photo from a camera',
         description: `
-Called by the shelf agent after it takes a photo. In one transaction the backend:
+Called by the shelf agent after it takes a photo. The photo is processed **asynchronously** through Kafka.
 
-1. checks the device exists and is \`ACTIVE\`, and that its shelf has **exactly one** stock record;
-2. saves the photo and sends it to the Vision service (\`POST /recognize\`), which returns the item count;
-3. creates an image event (\`PROCESSED\`) and a \`CONFIRMED\` recognition result;
+The request itself only:
+
+1. checks that the device exists and the file is not empty;
+2. saves the photo and creates an image event with status \`RECEIVED\`;
+3. answers **202** with the image event ID and publishes the event to the Kafka topic \`image-events\`.
+
+Then the backend consumes the event in the background:
+
+1. sets the event to \`PROCESSING\` and sends the photo to the Vision service (\`POST /recognize\`), which returns the item count;
+2. checks that the device is \`ACTIVE\`, that its shelf has **exactly one** stock record, and that no photo with the same or a later capture time was already processed;
+3. sets the event to \`PROCESSED\` and creates a \`CONFIRMED\` recognition result;
 4. sets the shelf stock to the counted quantity and, if it changed, writes an \`ADJUSTMENT\` stock movement with source \`CAMERA\`;
 5. updates the device's \`lastSeenAt\`.
 
-Photos must arrive in capture order: a photo older than (or as old as) one already processed for the shelf is rejected with 409.
+**202 does not mean that the stock has changed.** Poll \`GET /image-events/{id}\` until \`processingStatus\` is \`PROCESSED\`, then read \`GET /recognition-results/image-event/{imageEventId}\`.
+
+**Known issue:** when background processing fails (Vision is down, the device is inactive, the shelf does not have exactly one stock record, or the photo is out of order), the reason is only in the backend log and the event is not set to \`FAILED\`: it stays \`PROCESSING\`. If Kafka is unreachable, it stays \`RECEIVED\`.
 
 \`\`\`bash
 curl -X POST "http://localhost:8080/devices/1/images?capturedAt=2026-11-23T10:15:00" \\
+  -H "Authorization: Bearer $TOKEN" \\
   -F "file=@shelf-a1.jpg;type=image/jpeg"
 \`\`\``.trim(),
         params: { deviceId: 'ID of the camera (from `POST /devices`).', capturedAt: 'When the photo was taken, camera local time.' },
+        successExample: 1,
         responses: {
-            200: 'Photo processed; stock updated to the counted quantity.',
+            202: 'Photo accepted for background processing. The body is the ID of the image event.',
             400: springError(400, 'Bad Request', "Required parameter 'capturedAt' is not present.", '/devices/1/images'),
             404: errorBody(404, 'Device not found: 42'),
-            409: errorBody(409, 'An image with the same or a later capture time was already processed'),
             415: springError(415, 'Unsupported Media Type', "Content-Type 'application/json' is not supported.", '/devices/1/images'),
-            502: errorBody(502, 'Vision service request failed'),
+            500: errorBody(500, 'Cannot save camera image'),
         },
         responseDescriptions: {
-            400: 'Missing or invalid `capturedAt`, or an empty file (`Image is empty`).',
+            400: 'Missing or invalid `capturedAt`, or no `file` part. An empty file is also 400, with an `ErrorResponse` body (`Image is empty`).',
             404: 'Device does not exist.',
-            409: 'Device is inactive (`Device is inactive`), the shelf does not have exactly one stock record (`Camera processing requires exactly one stock record on the shelf`), or the photo is older than one already processed.',
             415: 'The request is not `multipart/form-data`.',
-            502: 'Vision service is down or returned an invalid count.',
+            500: 'The photo could not be stored on the server.',
         },
         fileDescription: 'JPEG or PNG photo of the shelf, up to 10 MB.',
     },
     getStocks: {
         summary: 'Get total stock for one or more SKUs',
         description:
-            'Sums `quantity` over all shelf stock records of each SKU. Repeat the parameter for several SKUs: `GET /stocks?sku=SKU-1001&sku=SKU-2001`. Unknown SKUs are omitted from the result.',
+            'Sums `quantity` over all shelf stock records of each SKU. Repeat the parameter for several SKUs: `GET /stocks?sku=SKU-1001&sku=SKU-2001`. An unknown SKU makes the whole request fail with 400.',
         params: { sku: 'Product SKU; repeat for several.' },
         responses: {
             400: springError(400, 'Bad Request', "Required parameter 'sku' is not present.", '/stocks'),
         },
-        responseDescriptions: { 400: '`sku` is missing.' },
+        responseDescriptions: { 400: '`sku` is missing. A blank or unknown SKU is also 400, with an `ErrorResponse` body.' },
     },
     getProductBySku: {
         responses: { 404: errorBody(404, 'Product with SKU SKU-9999 is not found') },
@@ -548,6 +705,7 @@ for (const [path, item] of Object.entries(spec.paths)) {
             if (param.schema?.format === 'date-time') param.example ??= '2026-11-23T10:15:00';
             else if (param.schema?.format === 'date') param.example ??= '2026-12-01';
             else if (param.schema?.type === 'integer') param.example ??= 1;
+            else if (docs.paramExamples?.[param.name]) param.example ??= docs.paramExamples[param.name];
         }
         if (docs.fileDescription) {
             op.requestBody.content['multipart/form-data'].schema.properties.file.description = docs.fileDescription;
@@ -555,7 +713,10 @@ for (const [path, item] of Object.entries(spec.paths)) {
         }
 
         const bodyRef = op.requestBody?.content?.['application/json']?.schema?.$ref;
-        const hasPathOrQuery = (op.parameters ?? []).length > 0;
+        // A plain string in the path accepts any value, so it cannot cause a 400.
+        const hasPathOrQuery = (op.parameters ?? []).some(
+            (p) => p.in !== 'path' || p.schema?.type !== 'string' || p.schema.enum || p.schema.format,
+        );
         if ((bodyRef || hasPathOrQuery) && !op.responses['400']) {
             op.responses['400'] = { description: 'Invalid parameter.' };
         }
@@ -640,6 +801,9 @@ for (const [path, item] of Object.entries(spec.paths)) {
                 description: 'Missing, malformed or expired access token. Empty body.',
                 headers: UNAUTHORIZED_HEADERS,
             };
+        }
+        if (!isPublic && !op.responses['403']) {
+            op.responses['403'] = { description: forbiddenDescription(path), headers: FORBIDDEN_HEADERS };
         }
         op.responses = Object.fromEntries(
             Object.entries(op.responses).sort(([a], [b]) => Number(a) - Number(b)),

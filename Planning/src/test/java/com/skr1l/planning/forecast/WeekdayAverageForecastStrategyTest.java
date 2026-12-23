@@ -47,4 +47,23 @@ class WeekdayAverageForecastStrategyTest {
     assertEquals(0, forecast.quantity());
     assertEquals("no sales history", forecast.explanation());
   }
+
+  @Test
+  void weekdayMissingFromShortHistoryMeansNoForecast() {
+    SalesHistory history = new SalesHistory(TODAY.minusDays(1), TODAY, List.of(
+      new DailySalesDto(TODAY.minusDays(1), 5)));
+
+    assertEquals(0, strategy.forecast(LocalDate.of(2026, 12, 9), history).quantity());
+  }
+
+  @Test
+  void singleSampleIsDescribedInSingular() {
+    SalesHistory history = new SalesHistory(TODAY.minusWeeks(1), TODAY, List.of(
+      new DailySalesDto(LocalDate.of(2026, 12, 2), 8)));
+
+    DemandForecast forecast = strategy.forecast(LocalDate.of(2026, 12, 9), history);
+
+    assertEquals(8, forecast.quantity());
+    assertEquals("average of the last 1 Wed [8]", forecast.explanation());
+  }
 }

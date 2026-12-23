@@ -1,8 +1,8 @@
 # Tutorial: connect a shelf camera and update stock from a photo
 
-**Goal:** set up a shelf with stock, register a camera for it, upload a shelf photo and see the backend count the items, correct the stock and log the change. This is exactly what the Raspberry Pi shelf agent ([`Device/`](../../../Device/README.md)) does. Here you do each call by hand.
+**Goal:** set up a shelf with stock, register a camera for it, upload a shelf photo and see the backend count the items in the background, correct the stock and log the change. This is exactly what the Raspberry Pi shelf agent ([`Device/`](../../../Device/README.md)) does. Here you do each call by hand.
 
-**Time:** 15 minutes. **You need:** the backend running with the Vision service ([Getting Started, step 2](../GETTING_STARTED.md#2-start-the-backend)), `curl`, and any shelf photo (`shelf.jpg`; the demo photos in `Device/scenarios/demo/images/` work).
+**Time:** 15 minutes. **You need:** the backend running with Kafka and the Vision service ([Getting Started, step 2](../GETTING_STARTED.md#2-start-the-backend)), `curl`, and any shelf photo (`shelf.jpg`; the demo photos in `Device/scenarios/demo/images/` work).
 
 ## Step 0. Get an access token
 
@@ -21,15 +21,20 @@ The responses below were captured from a real run on an empty database. If your 
 sequenceDiagram
   participant You as You / shelf agent
   participant API as Backend API
+  participant K as Kafka
   participant V as Vision service
   You->>API: 0. POST /auth/login → accessToken
   You->>API: 1–4. POST warehouse, rack, shelf, product, stock
   You->>API: 5. POST /devices (register camera)
   You->>API: 6. PATCH /devices/{id}/heartbeat (camera online)
   You->>API: 7. POST /devices/{id}/images (photo)
+  API-->>You: 202 + image event ID
+  API->>K: publish to image-events
+  K->>API: consume the event
   API->>V: POST /recognize (photo)
   V-->>API: { "count": 20 }
-  API-->>You: previousQuantity 24 → quantity 20
+  Note over API: stock 24 → 20, event PROCESSED
+  You->>API: GET /image-events/{id} until PROCESSED
   You->>API: 8. GET stock, movements, recognition results
 ```
 
@@ -77,7 +82,7 @@ curl -X POST http://localhost:8080/shelf-stock -H "Authorization: Bearer $TOKEN"
 # 1
 ```
 
-> **Important:** camera processing needs **exactly one** stock record on the shelf (one product per shelf). With zero or several records the photo upload returns `409 Camera processing requires exactly one stock record on the shelf`.
+> **Important:** camera processing needs **exactly one** stock record on the shelf (one product per shelf). With zero or several records the photo is accepted, but its processing fails and the stock does not change.
 
 Check the total for the SKU:
 
@@ -118,7 +123,7 @@ curl -i -X PATCH http://localhost:8080/devices/1/heartbeat -H "Authorization: Be
 # HTTP/1.1 204
 ```
 
-(An administrator can do the same with `PATCH /devices/1/activate`.) Photos from an `INACTIVE` camera are rejected with `409 Device is inactive`.
+(An administrator can do the same with `PATCH /devices/1/activate`.) Photos from an `INACTIVE` camera are accepted, but their processing fails and the stock does not change.
 
 ## Step 7. Upload a shelf photo
 
@@ -129,20 +134,40 @@ curl -X POST "http://localhost:8080/devices/1/images?capturedAt=2026-11-23T10:15
   -F "file=@shelf.jpg;type=image/jpeg"
 ```
 
+The backend saves the photo and answers at once with **`202 Accepted`** and the ID of the image event:
+
+```http
+HTTP/1.1 202
+Content-Type: application/json
+
+1
+```
+
+The stock has **not** changed yet. The event goes to the Kafka topic `image-events`, and the backend processes it in the background. Check the status:
+
+```bash
+curl http://localhost:8080/image-events/1 -H "Authorization: Bearer $TOKEN"
+```
+
 ```json
 {
-  "imageEventId": 1,
-  "recognitionResultId": 1,
+  "id": 1,
+  "deviceId": 1,
   "shelfId": 1,
-  "previousQuantity": 24,
-  "quantity": 20,
-  "quantityDelta": -4
+  "imagePath": "/app/uploads/camera/bffe07ff-e15b-44c0-92c0-9f8afb186091.image",
+  "capturedAt": "2026-11-23T10:15:00",
+  "receivedAt": "2026-11-23T22:38:47.485626",
+  "processingStatus": "PROCESSED"
 }
 ```
 
-The Vision service counted **20** cartons. The shelf had 24, so 4 were taken. In one transaction the backend saved the photo, recorded the recognition and set the stock to 20.
+`processingStatus` goes `RECEIVED` → `PROCESSING` → `PROCESSED`. Recognition takes several seconds on a CPU, so repeat the call until you see `PROCESSED`.
 
-Upload the same photo again with the same `capturedAt` and you get `409 An image with the same or a later capture time was already processed`. Photos must arrive in capture order, which protects the stock from late or duplicate uploads (the shelf agent retries from its outbox).
+The Vision service counted **20** cartons. The shelf had 24, so 4 were taken. In one transaction the backend recorded the recognition, set the stock to 20 and marked the event `PROCESSED`.
+
+If the status stays `PROCESSING` or `RECEIVED`, processing failed: see [Troubleshooting](#troubleshooting).
+
+Photos must be processed in capture order. Upload the same photo again with the same `capturedAt`: you get `202` again, but processing rejects it (`An image with the same or a later capture time was already processed` in the backend log) and the stock does not change. This protects the stock from late or duplicate uploads.
 
 ## Step 8. See the result
 
@@ -176,7 +201,7 @@ curl http://localhost:8080/recognition-results/image-event/1 -H "Authorization: 
 [{ "id": 1, "imageEventId": 1, "productId": 1, "detectedQuantity": 20, "quantityDelta": -4, "confidence": null, "status": "CONFIRMED" }]
 ```
 
-**The camera is online** (`lastSeenAt` updated by the upload):
+**The camera is online** (`lastSeenAt` updated when the photo is processed):
 
 ```bash
 curl http://localhost:8080/devices/1 -H "Authorization: Bearer $TOKEN"
@@ -190,7 +215,7 @@ curl http://localhost:8080/devices/1 -H "Authorization: Bearer $TOKEN"
 
 Steps 6–7 are what the shelf agent automates: heartbeats, photos on a trigger, and an outbox that retries uploads in capture order.
 
-> **Known gap:** the shelf agent does not send an access token yet, so against a backend with authentication its heartbeats and uploads get `401`. Until device authentication lands, use the manual calls above (or the agent's built-in mock server, `python -m shelf_agent mock-server`) to see the flow.
+> The agent signs in as a backend user: see [Device/README.md](../../../Device/README.md#against-the-real-backend) for the credentials it needs.
 
 - **On a PC (no camera):** the emulator registers its devices and uploads the demo photos for the shelves in a scenario:
 
@@ -214,10 +239,17 @@ Details: [Device/README.md](../../../Device/README.md#against-the-real-backend).
 |---|---|---|
 | `401` with an empty body | No `Authorization` header, or the token expired (15 minutes) | Step 0: sign in again and resend with `-H "Authorization: Bearer $TOKEN"` |
 | `404 Device not found: 1` | Wrong device ID in the upload path | Use the ID from step 5 (`GET /devices`) |
-| `409 Device is inactive` | No heartbeat yet, or the camera was deactivated | `PATCH /devices/{id}/heartbeat` or `/activate` |
-| `409 Camera processing requires exactly one stock record on the shelf` | The shelf has no stock record or several | Step 4: exactly one `shelf-stock` record per shelf |
-| `409 An image with the same or a later capture time was already processed` | Duplicate or out-of-order photo | Send a later `capturedAt` |
+| `403` with an empty body | The user has no role yet | The company admin assigns one: `PUT /company/members/{userId}/role` |
 | `415 Content-Type 'application/json' is not supported.` | Photo not sent as multipart | Use `-F "file=@…"` |
 | `400 Required parameter 'capturedAt' is not present.` | Query parameter missing | Add `?capturedAt=YYYY-MM-DDThh:mm:ss` |
-| `502 Vision service request failed` | Vision service not running or unreachable | `docker compose ps vision`; check `VISION_BASE_URL` |
 | `500` on `POST /devices` | Known issue: the shelf already has a camera (should be 409) | Use another shelf or deactivate/delete the old device |
+
+After a `202` the upload cannot return an error any more. If the image event does not become `PROCESSED`, look for the reason in the backend log (`docker compose logs backend`):
+
+| Event status | Message in the log | Fix, then upload a new photo |
+|---|---|---|
+| `PROCESSING` | `Device is inactive` | `PATCH /devices/{id}/heartbeat` or `/activate` |
+| `PROCESSING` | `Camera processing requires exactly one stock record on the shelf` | Step 4: exactly one `shelf-stock` record per shelf |
+| `PROCESSING` | `An image with the same or a later capture time was already processed` | Send a later `capturedAt` |
+| `PROCESSING` | `Vision service request failed` | `docker compose ps vision`; check `VISION_BASE_URL` |
+| `RECEIVED` | `Failed to send image event` | Kafka is unreachable: `docker compose ps kafka`; check `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
