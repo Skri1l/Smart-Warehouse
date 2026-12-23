@@ -217,4 +217,26 @@ class ProductServiceTest {
         // Assert
         verify(productRepository).delete(product);
     }
+
+    @Test
+    void updateProductShouldAllowKeepingOwnSku() {
+        // Arrange
+        ProductRequestDto updateDto = new ProductRequestDto(
+                "COLA-001", "Coca-Cola Classic", "Description", 200);
+
+        when(productRepository.findById(10L))
+                .thenReturn(Optional.of(product));
+
+        when(productRepository.existsBySku("COLA-001"))
+                .thenReturn(true);
+
+        // Act
+        ProductResponseDto result =
+                productService.updateProduct(10L, updateDto);
+
+        // Assert
+        assertEquals("COLA-001", result.sku());
+        assertEquals("Coca-Cola Classic", result.name());
+        assertEquals(200, result.shelfLifeDays());
+    }
 }

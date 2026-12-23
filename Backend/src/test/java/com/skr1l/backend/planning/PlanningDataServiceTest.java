@@ -20,24 +20,33 @@ import com.skr1l.backend.stockMovement.repository.StockMovementRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -223,5 +232,126 @@ class PlanningDataServiceTest {
     movement.setQuantityDelta(delta);
     movement.setCreatedAt(day.atTime(12, 0));
     return movement;
+  }
+
+  @Test
+  void snapshotRejectsMissingDatesAndInvalidSkus() {
+    LocalDate from = TODAY.minusDays(7);
+
+    assertBadRequest(() -> service.getSnapshot(List.of("COLA"), null, TODAY));
+    assertBadRequest(() -> service.getSnapshot(List.of("COLA"), from, null));
+    assertBadRequest(() -> service.getSnapshot(null, from, TODAY));
+    assertBadRequest(() -> service.getSnapshot(Arrays.asList("COLA", null), from, TODAY));
+    assertBadRequest(() -> service.getSnapshot(List.of("COLA", " "), from, TODAY));
+  }
+
+  @Test
+  void importRejectsMissingBatchOrRecommendations() {
+    assertBadRequest(() -> service.importRecommendations(null));
+    assertBadRequest(() -> service.importRecommendations(new PlanningRecommendationBatchDto(List.of("COLA"), null)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidRecommendations")
+  void importRejectsIncompleteOrOutdatedRecommendation(PlanningRecommendationDto recommendation) {
+    assertBadRequest(() -> service.importRecommendations(
+      new PlanningRecommendationBatchDto(List.of("COLA"), Collections.singletonList(recommendation))));
+    verifyNoInteractions(recommendationRepository);
+  }
+
+  static Stream<PlanningRecommendationDto> invalidRecommendations() {
+    LocalDate day = TODAY.plusDays(1);
+    return Stream.of(
+      null,
+      new PlanningRecommendationDto(null, 10, day, day, "reason"),
+      new PlanningRecommendationDto(" ", 10, day, day, "reason"),
+      new PlanningRecommendationDto("COLA", 10, null, day, "reason"),
+      new PlanningRecommendationDto("COLA", 10, day, null, "reason"),
+      new PlanningRecommendationDto("COLA", 10, TODAY.minusDays(2), TODAY.minusDays(1), "reason"));
+  }
+
+  @Test
+  void importDoesNotCountUnchangedRecommendationAsUpdated() {
+    LocalDate day = TODAY.plusDays(3);
+    stubExisting(existing(RecommendationStatus.NEW, day, 10));
+
+    PlanningImportResultDto result = service.importRecommendations(batch(
+      new PlanningRecommendationDto("COLA", 10, day.minusDays(1), day, "old")));
+
+    assertEquals(new PlanningImportResultDto(0, 0, 0, 0, List.of()), result);
+  }
+
+  @Test
+  void importUpdatesRecommendationWhenOnlyOrderDateChanged() {
+    LocalDate day = TODAY.plusDays(3);
+    ReplenishmentRecommendation open = existing(RecommendationStatus.NEW, day, 10);
+    stubExisting(open);
+
+    PlanningImportResultDto result = service.importRecommendations(batch(
+      new PlanningRecommendationDto("COLA", 10, day.minusDays(2), day, "old")));
+
+    assertEquals(day.minusDays(2), open.getOrderDate());
+    assertEquals(new PlanningImportResultDto(0, 1, 0, 0, List.of()), result);
+  }
+
+  @Test
+  void importUpdatesRecommendationWhenOnlyReasonChanged() {
+    LocalDate day = TODAY.plusDays(3);
+    ReplenishmentRecommendation open = existing(RecommendationStatus.NEW, day, 10);
+    stubExisting(open);
+
+    PlanningImportResultDto result = service.importRecommendations(batch(
+      new PlanningRecommendationDto("COLA", 10, day.minusDays(1), day, "new reason")));
+
+    assertEquals("new reason", open.getReason());
+    assertEquals(new PlanningImportResultDto(0, 1, 0, 0, List.of()), result);
+  }
+
+  @Test
+  void importRemovesDuplicatesOfOpenRecommendation() {
+    LocalDate day = TODAY.plusDays(3);
+    ReplenishmentRecommendation open = existing(RecommendationStatus.NEW, day, 10);
+    ReplenishmentRecommendation duplicate = existing(RecommendationStatus.NEW, day, 20);
+    stubExisting(open, duplicate);
+
+    PlanningImportResultDto result = service.importRecommendations(batch(
+      recommendation(30, day.minusDays(1), day)));
+
+    assertEquals(30, open.getRecommendedQuantity());
+    verify(recommendationRepository).delete(same(duplicate));
+    verify(recommendationRepository, never()).delete(same(open));
+    assertEquals(new PlanningImportResultDto(0, 1, 0, 1, List.of()), result);
+  }
+
+  @Test
+  void importKeepsDecidedRecommendationsNoLongerNeeded() {
+    stubExisting(existing(RecommendationStatus.APPROVED, TODAY.plusDays(5), 10));
+
+    PlanningImportResultDto result = service.importRecommendations(batch());
+
+    verify(recommendationRepository, never()).delete(any());
+    assertEquals(new PlanningImportResultDto(0, 0, 0, 0, List.of()), result);
+  }
+
+  @Test
+  void importKeepsOpenRecommendationsOfProductsThatWereNotPlanned() {
+    LocalDate day = TODAY.plusDays(3);
+    stubExisting(existing(RecommendationStatus.NEW, TODAY.plusDays(5), 10));
+
+    PlanningImportResultDto result = service.importRecommendations(new PlanningRecommendationBatchDto(
+      List.of("FANTA"), List.of(recommendation(30, day.minusDays(1), day))));
+
+    verify(recommendationRepository, never()).delete(any());
+    assertEquals(new PlanningImportResultDto(1, 0, 0, 0, List.of("FANTA")), result);
+  }
+
+  private void stubExisting(ReplenishmentRecommendation... recommendations) {
+    when(productRepository.findBySkuIn(any())).thenReturn(List.of(cola));
+    when(recommendationRepository.findByProductIdInAndRequiredByGreaterThanEqual(any(), eq(TODAY)))
+      .thenReturn(List.of(recommendations));
+  }
+
+  private void assertBadRequest(Executable action) {
+    assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class, action).getStatusCode());
   }
 }

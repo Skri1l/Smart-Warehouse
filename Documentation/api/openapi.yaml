@@ -21,15 +21,15 @@ info:
     | Base URL | `http://localhost:8080` when run locally. All paths start at the root (no `/api/v1` prefix yet). |
     | Format | JSON (`application/json`) in and out; camera photos are `multipart/form-data`. |
     | Authentication | JWT bearer token issued by Keycloak. Get it from `POST /auth/login` (the backend exchanges the credentials with Keycloak; public, as are `POST /auth/register` and `POST /auth/logout`) and send `Authorization: Bearer <token>` with every other request. The token is valid for **15 minutes**; sign in again when you get 401. The web UI uses the HttpOnly cookie `SW_SESSION` that `POST /auth/login` sets instead of the header (ADR-0012). |
-    | Roles | The token carries the user's Keycloak realm roles (`WORKER`, `MANAGER`, `ADMIN`). `/planning/**` is limited to `MANAGER` and `ADMIN` (403 otherwise); every other endpoint accepts any signed-in user. |
-    | Create | `POST` returns **201** and the new resource **ID as a bare number** (e.g. `7`), not the object. Fetch it with `GET /{resource}/{id}`. |
+    | Roles | The token carries the user's Keycloak realm roles (`WORKER`, `MANAGER`, `ADMIN`). `/planning/**` is limited to `MANAGER` and `ADMIN`; `/users/**` and `/company/**` to `ADMIN`; every other endpoint needs any of the three roles. Otherwise the answer is 403. Each company sees only its own data. |
+    | Create | `POST` returns **201** and the new resource **ID as a bare number** (e.g. `7`), not the object. Fetch it with `GET /{resource}/{id}`. The camera photo upload is asynchronous and returns **202** with the image event ID. |
     | Update / delete | `PUT` replaces the whole resource and returns it (**200**); `DELETE` and status actions (`PATCH …/activate`) return **204** with no body. |
     | Lists | Plain JSON arrays, not paginated yet. |
     | Dates | `date` = `YYYY-MM-DD`; `date-time` = `YYYY-MM-DDThh:mm:ss` in server local time, without a timezone. |
 
     ## Errors
 
-    Business errors (not found, conflict, Vision failure) use `ErrorResponse`:
+    Business errors (not found, conflict, identity provider failure) use `ErrorResponse`:
 
     ```json
     { "status": 404, "message": "Product is not found" }
@@ -47,12 +47,14 @@ info:
     | Status | Meaning | Body |
     |---|---|---|
     | 400 | Invalid JSON, failed validation (`@NotBlank`, `@Positive`, `@FutureOrPresent`…), wrong or missing parameter | `SpringErrorResponse` |
-    | 401 | No token, a malformed or expired token, or wrong credentials on `POST /auth/login`. **Empty body**; the reason is in the `WWW-Authenticate` header | — |
+    | 401 | No token, or a malformed or expired one. **Empty body**; the reason is in the `WWW-Authenticate` header | — |
+    | 401 | Wrong credentials on `POST /auth/login` | `ErrorResponse` |
+    | 403 | The user has no role yet, or the role is not allowed to call the endpoint. **Empty body** (`ErrorResponse` on `POST /auth/login`) | — |
     | 404 | The resource or a referenced resource (e.g. `productId`) does not exist | `ErrorResponse` |
     | 409 | Duplicate (SKU, device key, user e-mail/username, warehouse name + address) or a state conflict | `ErrorResponse` |
     | 415 | Wrong `Content-Type` (e.g. JSON sent to the photo upload) | `SpringErrorResponse` |
     | 500 | Unexpected server error | `SpringErrorResponse` |
-    | 502 | The Vision service is unreachable or returned an invalid count | `ErrorResponse` |
+    | 503 | Keycloak is unreachable (sign-in, registration, company members) | `ErrorResponse` |
   license:
     name: Proprietary — see LICENSE
     url: https://github.com/Skri1l/Smart-Warehouse/blob/main/LICENSE
@@ -78,7 +80,7 @@ tags:
   - name: Devices
     description: Shelf cameras (Raspberry Pi agents). A device is created `INACTIVE`; it becomes `ACTIVE` with `activate` or its first `heartbeat`.
   - name: Camera Images
-    description: Photo upload from a shelf camera. The backend saves the photo, asks the Vision service to count items and updates stock in one step.
+    description: Photo upload from a shelf camera. The backend saves the photo and answers 202; counting items with the Vision service and updating stock happen in the background through Kafka.
   - name: Image Events
     description: Every photo received from a camera, with its processing status.
   - name: Recognition Results
@@ -87,10 +89,14 @@ tags:
     description: "Expected demand: how many units of a product are needed by a date."
   - name: Replenishment Recommendations
     description: Suggested purchases calculated from stock and demand. A manager approves, rejects or edits them.
+  - name: Planning data
+    description: "Data exchange with the Planning service: stock batches and sales history out, purchase recommendations in. `MANAGER` or `ADMIN` only."
   - name: Purchase Orders
     description: Orders placed from an approved recommendation (one order per recommendation).
+  - name: Company members
+    description: "Users of the admin's company in Keycloak: approve registered users and manage their roles. `ADMIN` only."
   - name: Users
-    description: "Users of the web UI. Roles: `WORKER`, `MANAGER`, `ADMIN`. New users are `WORKER`/`ACTIVE`."
+    description: "`ADMIN` only. Users of the web UI. Roles: `WORKER`, `MANAGER`, `ADMIN`. New users are `WORKER`/`ACTIVE`."
 paths:
   /warehouses/{id}:
     get:
@@ -131,6 +137,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -188,6 +201,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Warehouse not found
           content:
@@ -242,6 +262,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Warehouse not found
           content:
@@ -290,6 +317,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -347,6 +381,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: User not found
           content:
@@ -401,6 +442,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: User not found
           content:
@@ -449,6 +497,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -506,6 +561,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Shelf or rack not found
           content:
@@ -549,6 +611,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -599,6 +668,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -656,6 +732,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Shelf stock not found
           content:
@@ -699,6 +782,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -749,6 +839,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -806,6 +903,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Replenishment recommendation or product not found
           content:
@@ -849,6 +953,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -899,6 +1010,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -956,6 +1074,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Product not found
           content:
@@ -1010,6 +1135,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Product not found
           content:
@@ -1058,6 +1190,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -1115,6 +1254,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Device or shelf not found
           content:
@@ -1169,6 +1315,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Device not found
           content:
@@ -1217,6 +1370,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -1274,6 +1434,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Product not found
           content:
@@ -1319,6 +1486,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Plan not found
           content:
@@ -1348,6 +1522,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1389,6 +1570,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "409":
           description: Warehouse already exists
           content:
@@ -1418,6 +1606,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1459,6 +1654,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "409":
           description: User already exists
           content:
@@ -1488,6 +1690,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1529,6 +1738,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Product or shelf not found
           content:
@@ -1558,6 +1774,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1599,6 +1822,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Rack not found
           content:
@@ -1628,6 +1858,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1669,6 +1906,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Shelf or product not found
           content:
@@ -1698,6 +1942,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1739,6 +1990,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Product not found
           content:
@@ -1768,6 +2026,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1807,6 +2072,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -1866,6 +2138,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Warehouse not found
           content:
@@ -1895,6 +2174,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -1934,6 +2220,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -1976,6 +2269,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
     post:
       tags:
         - Products
@@ -2015,6 +2315,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "409":
           description: Product with this SKU already exists
           content:
@@ -2044,6 +2351,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -2085,6 +2399,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Device not found
           content:
@@ -2114,6 +2435,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -2153,6 +2481,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -2222,14 +2557,16 @@ paths:
               file:
                 contentType: image/jpeg, image/png
       responses:
-        "200":
-          description: Photo processed; stock updated to the counted quantity.
+        "202":
+          description: Photo accepted for background processing. The body is the ID of the image event.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CameraImageResponseDto"
+                type: integer
+                format: int64
+              example: 1
         "400":
-          description: Missing or invalid `capturedAt`, or an empty file (`Image is empty`).
+          description: Missing or invalid `capturedAt`, or no `file` part. An empty file is also 400, with an `ErrorResponse` body (`Image is empty`).
           content:
             application/json:
               schema:
@@ -2247,6 +2584,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Device does not exist.
           content:
@@ -2256,15 +2600,6 @@ paths:
               example:
                 status: 404
                 message: "Device not found: 42"
-        "409":
-          description: Device is inactive (`Device is inactive`), the shelf does not have exactly one stock record (`Camera processing requires exactly one stock record on the shelf`), or the photo is older than one already processed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                status: 409
-                message: An image with the same or a later capture time was already processed
         "415":
           description: The request is not `multipart/form-data`.
           content:
@@ -2277,29 +2612,40 @@ paths:
                 error: Unsupported Media Type
                 message: Content-Type 'application/json' is not supported.
                 path: /devices/1/images
-        "502":
-          description: Vision service is down or returned an invalid count.
+        "500":
+          description: The photo could not be stored on the server.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
-                status: 502
-                message: Vision service request failed
+                status: 500
+                message: Cannot save camera image
       summary: Upload a shelf photo from a camera
       description: |-
-        Called by the shelf agent after it takes a photo. In one transaction the backend:
+        Called by the shelf agent after it takes a photo. The photo is processed **asynchronously** through Kafka.
 
-        1. checks the device exists and is `ACTIVE`, and that its shelf has **exactly one** stock record;
-        2. saves the photo and sends it to the Vision service (`POST /recognize`), which returns the item count;
-        3. creates an image event (`PROCESSED`) and a `CONFIRMED` recognition result;
+        The request itself only:
+
+        1. checks that the device exists and the file is not empty;
+        2. saves the photo and creates an image event with status `RECEIVED`;
+        3. answers **202** with the image event ID and publishes the event to the Kafka topic `image-events`.
+
+        Then the backend consumes the event in the background:
+
+        1. sets the event to `PROCESSING` and sends the photo to the Vision service (`POST /recognize`), which returns the item count;
+        2. checks that the device is `ACTIVE`, that its shelf has **exactly one** stock record, and that no photo with the same or a later capture time was already processed;
+        3. sets the event to `PROCESSED` and creates a `CONFIRMED` recognition result;
         4. sets the shelf stock to the counted quantity and, if it changed, writes an `ADJUSTMENT` stock movement with source `CAMERA`;
         5. updates the device's `lastSeenAt`.
 
-        Photos must arrive in capture order: a photo older than (or as old as) one already processed for the shelf is rejected with 409.
+        **202 does not mean that the stock has changed.** Poll `GET /image-events/{id}` until `processingStatus` is `PROCESSED`, then read `GET /recognition-results/image-event/{imageEventId}`.
+
+        **Known issue:** when background processing fails (Vision is down, the device is inactive, the shelf does not have exactly one stock record, or the photo is out of order), the reason is only in the backend log and the event is not set to `FAILED`: it stays `PROCESSING`. If Kafka is unreachable, it stays `RECEIVED`.
 
         ```bash
         curl -X POST "http://localhost:8080/devices/1/images?capturedAt=2026-11-23T10:15:00" \
+          -H "Authorization: Bearer $TOKEN" \
           -F "file=@shelf-a1.jpg;type=image/jpeg"
         ```
   /demand-plans:
@@ -2322,6 +2668,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
     post:
@@ -2363,6 +2716,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Product not found
           content:
@@ -2376,13 +2736,13 @@ paths:
     post:
       tags:
         - Authentication
-      summary: Register a new user
+      summary: Register a new user in a company
       operationId: register
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UserRequestDTO"
+              $ref: "#/components/schemas/RegisterRequestDto"
         required: true
       responses:
         "201":
@@ -2393,7 +2753,7 @@ paths:
                 type: string
               example: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
         "400":
-          description: Invalid request data
+          description: A field is missing or blank. An unknown `companyAlias` is also 400, with an `ErrorResponse` body (`Unknown company`).
           content:
             application/json:
               schema:
@@ -2402,7 +2762,7 @@ paths:
                 timestamp: 2026-11-23T20:38:10.000Z
                 status: 400
                 error: Bad Request
-                message: "Validation failed for object='userRequestDTO'. Error count: 1"
+                message: "Validation failed for object='registerRequestDto'. Error count: 1"
                 path: /auth/register
         "409":
           description: E-mail or username is already taken
@@ -2413,6 +2773,15 @@ paths:
               example:
                 status: 409
                 message: User with that username or email already exists
+        "503":
+          description: Keycloak is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 503
+                message: Identity provider is unavailable
       security: []
       description: "Creates a user in Keycloak, adds it to the company given by `companyAlias` and returns its Keycloak ID. The user gets no role: sign-in answers 403 until the company admin assigns one. E-mail and username must be unique."
   /auth/logout:
@@ -2468,9 +2837,25 @@ paths:
                 message: "Validation failed for object='loginRequestDto'. Error count: 1"
                 path: /auth/login
         "401":
-          description: Wrong username or password, or the user is `BLOCKED`. Empty body.
+          description: Wrong username or password, or the user is `BLOCKED`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 401
+                message: Wrong username or password
+        "403":
+          description: The user has no role yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 403
+                message: "User has no role yet: ask the company admin to assign one"
         "503":
-          description: Identity provider is unavailable
+          description: Keycloak is unavailable.
           content:
             application/json:
               schema:
@@ -2514,6 +2899,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -2562,6 +2954,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: User not found
           content:
@@ -2606,6 +3005,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -2654,6 +3060,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Shelf not found
           content:
@@ -2698,6 +3111,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -2746,6 +3166,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Replenishment recommendation not found
           content:
@@ -2790,6 +3217,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -2838,6 +3272,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Replenishment recommendation not found
           content:
@@ -2882,6 +3323,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -2930,6 +3378,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Recognition result not found
           content:
@@ -2974,6 +3429,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -3022,6 +3484,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Purchase order not found
           content:
@@ -3066,6 +3535,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -3114,6 +3590,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Purchase order not found
           content:
@@ -3158,6 +3641,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -3206,6 +3696,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Image event not found
           content:
@@ -3252,6 +3749,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Image event not found
           content:
@@ -3296,6 +3800,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -3345,6 +3856,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Device not found
           content:
@@ -3391,6 +3909,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Device not found
           content:
@@ -3424,7 +3949,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/ProductStockResponseDto"
         "400":
-          description: "`sku` is missing."
+          description: "`sku` is missing. A blank or unknown SKU is also 400, with an `ErrorResponse` body."
           content:
             application/json:
               schema:
@@ -3442,8 +3967,15 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
       summary: Get total stock for one or more SKUs
-      description: "Sums `quantity` over all shelf stock records of each SKU. Repeat the parameter for several SKUs: `GET /stocks?sku=SKU-1001&sku=SKU-2001`. Unknown SKUs are omitted from the result."
+      description: "Sums `quantity` over all shelf stock records of each SKU. Repeat the parameter for several SKUs: `GET /stocks?sku=SKU-1001&sku=SKU-2001`. An unknown SKU makes the whole request fail with 400."
   /stock-movements/{id}:
     get:
       tags:
@@ -3483,6 +4015,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -3528,6 +4067,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -3586,6 +4132,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /stock-movements/source/{source}:
     get:
       tags:
@@ -3630,6 +4183,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /stock-movements/shelf/{shelfId}:
     get:
       tags:
@@ -3672,6 +4232,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /stock-movements/product/{productId}:
     get:
       tags:
@@ -3712,6 +4279,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /stock-movements/date-range:
@@ -3765,6 +4339,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /shelf-stock/shelf/{shelfId}:
     get:
       tags:
@@ -3805,6 +4386,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /shelf-stock/product/{productId}:
@@ -3849,6 +4437,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /shelf-stock/expired:
     get:
       tags:
@@ -3869,6 +4464,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /shelf-stock/expiration-date:
@@ -3912,6 +4514,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /replenishment-recommendations/status/{status}:
@@ -3960,6 +4569,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /replenishment-recommendations/product/{productId}:
     get:
       tags:
@@ -4002,6 +4618,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /replenishment-recommendations/date/{requiredBy}:
     get:
       tags:
@@ -4042,6 +4665,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /replenishment-recommendations/date-range:
@@ -4095,6 +4725,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /recognition-results/{id}:
     get:
       tags:
@@ -4134,6 +4771,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4179,6 +4823,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4235,6 +4886,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /recognition-results/product/{productId}:
     get:
       tags:
@@ -4275,6 +4933,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /recognition-results/image-event/{imageEventId}:
@@ -4319,6 +4984,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /recognition-results/confidence:
     get:
       tags:
@@ -4361,6 +5033,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /racks:
     get:
       tags:
@@ -4381,6 +5060,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /racks/{id}:
@@ -4422,6 +5108,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4479,6 +5172,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Rack or warehouse not found
           content:
@@ -4522,6 +5222,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4574,6 +5281,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
         "404":
           description: Purchase order not found
           content:
@@ -4617,6 +5331,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4673,6 +5394,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /purchase-orders/recommendation/{recommendationId}:
     get:
       tags:
@@ -4711,6 +5439,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4764,6 +5499,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /products/sku/{sku}:
     get:
       tags:
@@ -4783,23 +5525,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProductResponseDto"
-        "400":
-          description: Invalid parameter.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SpringErrorResponse"
-              example:
-                timestamp: 2026-11-23T20:38:10.000Z
-                status: 400
-                error: Bad Request
-                message: "Method parameter 'id': Failed to convert value of type 'java.lang.String' to required type 'java.lang.Long'; For input string: \"abc\""
-                path: /products/sku/42
         "401":
           description: Missing, malformed or expired access token. Empty body.
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4852,6 +5589,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /image-events/{id}:
     get:
       tags:
@@ -4891,6 +5635,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4936,6 +5687,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
         "404":
@@ -4992,6 +5750,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /image-events/shelf/{shelfId}:
     get:
       tags:
@@ -5034,6 +5799,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /image-events/device/{deviceId}:
     get:
       tags:
@@ -5074,6 +5846,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /image-events/date-range:
@@ -5127,6 +5906,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /demand-plans/product/{productId}:
     get:
       tags:
@@ -5169,6 +5955,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /demand-plans/future:
     get:
       tags:
@@ -5189,6 +5982,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /demand-plans/date/{requiredDate}:
@@ -5231,6 +6031,13 @@ paths:
           headers:
             WWW-Authenticate:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
               schema:
                 type: string
   /demand-plans/date-range:
@@ -5284,6 +6091,13 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
   /auth/me:
     get:
       tags:
@@ -5305,8 +6119,304 @@ paths:
               description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
               schema:
                 type: string
+        "403":
+          description: The user has no role or company yet. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
       security:
         - bearerAuth: []
+  /company/members/{userId}/role:
+    put:
+      tags:
+        - Company members
+      summary: Give a company member exactly one role
+      operationId: changeRole
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Keycloak user ID (from `GET /company/members`).
+          example: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleChangeRequestDto"
+        required: true
+      responses:
+        "200":
+          description: Role changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyMemberDto"
+        "400":
+          description: Invalid JSON or a field fails validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpringErrorResponse"
+              example:
+                timestamp: 2026-11-23T20:38:10.000Z
+                status: 400
+                error: Bad Request
+                message: "Validation failed for object='roleChangeRequestDto'. Error count: 1"
+                path: /company/members/42/role
+        "401":
+          description: Missing, malformed or expired access token. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
+        "404":
+          description: The user is not a member of the admin's company
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 404
+                message: Company member is not found
+        "409":
+          description: An admin cannot change their own role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 409
+                message: You cannot change your own role
+        "503":
+          description: Keycloak is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 503
+                message: Identity provider is unavailable
+      description: Replaces every application role of the member with the given one.
+    delete:
+      tags:
+        - Company members
+      summary: Take all roles away from a company member
+      operationId: revokeRoles
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Keycloak user ID (from `GET /company/members`).
+          example: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
+      responses:
+        "204":
+          description: Roles removed
+        "401":
+          description: Missing, malformed or expired access token. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
+        "404":
+          description: The user is not a member of the admin's company
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 404
+                message: Company member is not found
+        "409":
+          description: An admin cannot change their own role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 409
+                message: You cannot change your own role
+        "503":
+          description: Keycloak is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 503
+                message: Identity provider is unavailable
+      description: The user stays in the company but gets 403 on every endpoint until a new role is assigned.
+  /planning/recommendations:
+    post:
+      tags:
+        - Planning data
+      summary: Store the recommendations of a planning run
+      description: Creates or updates open (NEW) recommendations, removes open ones the run no longer needs and never changes recommendations a manager has already decided on.
+      operationId: importRecommendations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanningRecommendationBatchDto"
+        required: true
+      responses:
+        "200":
+          description: Recommendations stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningImportResultDto"
+        "400":
+          description: A field fails validation. Duplicates and wrong dates (`requiredBy` in the past, `orderDate` after `requiredBy`) are also 400, with an `ErrorResponse` body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpringErrorResponse"
+              example:
+                timestamp: 2026-11-23T20:38:10.000Z
+                status: 400
+                error: Bad Request
+                message: "Validation failed for object='planningRecommendationBatchDto'. Error count: 1"
+                path: /planning/recommendations
+        "401":
+          description: Missing, malformed or expired access token. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not a `MANAGER` or `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
+  /planning/snapshot:
+    get:
+      tags:
+        - Planning data
+      summary: Get stock batches and daily sales history for planning
+      description: Sales are outgoing stock movements except transfers and write-offs, summed per day in [historyFrom, historyTo). Batches are active shelf stock merged by expiration date.
+      operationId: getSnapshot
+      parameters:
+        - name: sku
+          in: query
+          required: true
+          schema:
+            type: array
+            items:
+              type: string
+          description: Product SKU; repeat for several.
+        - name: historyFrom
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: First day of the sales history (inclusive).
+          example: 2026-12-01
+        - name: historyTo
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: End of the sales history (exclusive), at most 366 days after `historyFrom`.
+          example: 2026-12-01
+      responses:
+        "200":
+          description: Snapshot returned; unknown SKUs are listed in unknownSkus
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningSnapshotDto"
+        "400":
+          description: A parameter is missing or malformed. A blank SKU or an invalid history period is also 400, with an `ErrorResponse` body (`historyFrom must be before historyTo`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpringErrorResponse"
+              example:
+                timestamp: 2026-11-23T20:38:10.000Z
+                status: 400
+                error: Bad Request
+                message: Required parameter 'sku' is not present.
+                path: /planning/snapshot
+        "401":
+          description: Missing, malformed or expired access token. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not a `MANAGER` or `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
+  /company/members:
+    get:
+      tags:
+        - Company members
+      summary: List members of the admin's company with their roles; role is null for users waiting for approval
+      operationId: getMembers
+      responses:
+        "200":
+          description: Members returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CompanyMemberDto"
+        "401":
+          description: Missing, malformed or expired access token. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: Why the token was rejected, e.g. `Bearer error="invalid_token", error_description="Jwt expired at …"`. Absent when no token was sent.
+              schema:
+                type: string
+        "403":
+          description: The user is not an `ADMIN`. Empty body.
+          headers:
+            WWW-Authenticate:
+              description: '`Bearer error="insufficient_scope"` with a description.'
+              schema:
+                type: string
+        "503":
+          description: Keycloak is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 503
+                message: Identity provider is unavailable
+      description: All users of the admin's company, read from Keycloak. `role` is `null` for users who registered and still wait for a role.
 components:
   schemas:
     WarehouseRequestDTO:
@@ -5549,6 +6659,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        orderDate:
+          type: string
+          format: date
+          description: When to place the order so it arrives by `requiredBy`. Set by the Planning service; `null` for recommendations created by hand.
       example:
         id: 1
         productId: 1
@@ -5557,6 +6671,7 @@ components:
         reason: Below minimum stock
         status: NEW
         createdAt: 2026-11-23T10:20:00
+        orderDate: 2026-11-30
     RackRequestDto:
       type: object
       properties:
@@ -5594,12 +6709,17 @@ components:
         sku:
           type: string
           minLength: 1
-          description: Stock keeping unit. Unique across the catalogue.
+          description: Stock keeping unit. Unique within the company.
         name:
           type: string
           minLength: 1
         description:
           type: string
+        shelfLifeDays:
+          type: integer
+          format: int32
+          exclusiveMinimum: 0
+          description: How many days the product stays usable. Optional; must be > 0.
       required:
         - name
         - sku
@@ -5607,6 +6727,7 @@ components:
         sku: SKU-1001
         name: Milk 1L
         description: UHT milk 3.2%, 1 litre carton
+        shelfLifeDays: 180
     ProductResponseDto:
       type: object
       properties:
@@ -5619,11 +6740,16 @@ components:
           type: string
         description:
           type: string
+        shelfLifeDays:
+          type: integer
+          format: int32
+          description: How many days the product stays usable; `null` if not set.
       example:
         id: 1
         sku: SKU-1001
         name: Milk 1L
         description: UHT milk 3.2%, 1 litre carton
+        shelfLifeDays: 180
     DeviceRequestDto:
       type: object
       properties:
@@ -5818,37 +6944,6 @@ components:
         deviceId: 1
         imagePath: uploads/camera/2f6c0a8e.image
         capturedAt: 2026-11-23T10:15:00
-    CameraImageResponseDto:
-      type: object
-      properties:
-        imageEventId:
-          type: integer
-          format: int64
-        recognitionResultId:
-          type: integer
-          format: int64
-        shelfId:
-          type: integer
-          format: int64
-        previousQuantity:
-          type: integer
-          format: int32
-          description: Shelf stock before this photo.
-        quantity:
-          type: integer
-          format: int32
-          description: Units counted by the Vision service; the shelf stock is set to this value.
-        quantityDelta:
-          type: integer
-          format: int32
-          description: "`quantity - previousQuantity`. A non-zero delta creates a `CAMERA` stock movement."
-      example:
-        imageEventId: 1
-        recognitionResultId: 1
-        shelfId: 1
-        previousQuantity: 24
-        quantity: 20
-        quantityDelta: -4
     LoginRequestDto:
       type: object
       properties:
@@ -5889,7 +6984,7 @@ components:
             - MANAGER
           description: "Highest realm role of the user: `ADMIN`, then `MANAGER`, then `WORKER`. A user with none of them cannot sign in (403) until the company admin assigns a role."
       example:
-        accessToken: eyJraWQiOiJWQS1PU2V5cllrU2N0bVJobzZKVlBrWHl5UExQQnZMaExRRnlHS1NNVTZNIiwiYWxnIjoiSFMyNTYifQ.eyJpc3MiOiJzbWFydC13YXJlaG91c2UiLCJzdWIiOiJhbm5hIiwiZXhwIjoxNzk1NTQ3MTI3LCJpYXQiOjE3OTU1NDYyMjcsInJvbGVzIjpbIlJPTEVfV09SS0VSIl19.signature
+        accessToken: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJwcmVmZXJyZWRfdXNlcm5hbWUiOiJhbm5hIn0.signature
         expiresIn: 899
         id: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
         username: anna
@@ -6076,6 +7171,238 @@ components:
         username: anna
         email: anna@example.com
         role: WORKER
+    RoleChangeRequestDto:
+      type: object
+      properties:
+        role:
+          type: string
+          enum:
+            - ADMIN
+            - WORKER
+            - MANAGER
+      required:
+        - role
+      example:
+        role: WORKER
+    CompanyMemberDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Keycloak user ID.
+        username:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum:
+            - ADMIN
+            - WORKER
+            - MANAGER
+          description: Highest role of the member; `null` while the user waits for approval.
+      example:
+        id: 3f1c2b9e-5a41-4c7e-9d0b-6a8e2f4d1c77
+        username: anna
+        email: anna@example.com
+        role: WORKER
+    PlanningRecommendationBatchDto:
+      type: object
+      properties:
+        skus:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 1
+          description: Every SKU the run planned. Open recommendations of these SKUs that are missing from the batch are removed.
+        recommendations:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningRecommendationDto"
+      required:
+        - recommendations
+        - skus
+      example:
+        skus:
+          - SKU-1001
+        recommendations:
+          - sku: SKU-1001
+            quantity: 30
+            orderDate: 2026-12-04
+            requiredBy: 2026-12-05
+            reason: Short of 30 on 2026-12-05
+    PlanningRecommendationDto:
+      type: object
+      properties:
+        sku:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          format: int32
+          exclusiveMinimum: 0
+          description: Must be > 0.
+        orderDate:
+          type: string
+          format: date
+          description: Not after `requiredBy`.
+        requiredBy:
+          type: string
+          format: date
+          description: Today or later. One recommendation per SKU and day.
+        reason:
+          type: string
+          maxLength: 1000
+          minLength: 0
+      required:
+        - orderDate
+        - reason
+        - requiredBy
+        - sku
+      example:
+        sku: SKU-1001
+        quantity: 30
+        orderDate: 2026-12-04
+        requiredBy: 2026-12-05
+        reason: Short of 30 on 2026-12-05
+    PlanningImportResultDto:
+      type: object
+      properties:
+        created:
+          type: integer
+          format: int32
+        updated:
+          type: integer
+          format: int32
+        skipped:
+          type: integer
+          format: int32
+          description: Left unchanged because a manager has already decided on them.
+        removed:
+          type: integer
+          format: int32
+          description: Open recommendations deleted because the run no longer needs them.
+        unknownSkus:
+          type: array
+          items:
+            type: string
+      example:
+        created: 1
+        updated: 0
+        skipped: 0
+        removed: 0
+        unknownSkus: []
+    RegisterRequestDto:
+      type: object
+      properties:
+        email:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+        companyAlias:
+          type: string
+          minLength: 1
+          description: Alias of an existing company (Keycloak organization) the user joins.
+      required:
+        - companyAlias
+        - email
+        - password
+        - username
+      example:
+        email: anna@example.com
+        username: anna
+        password: S3cure-passw0rd
+        companyAlias: mcdonalds
+    DailySalesDto:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        quantity:
+          type: integer
+          format: int32
+      example:
+        date: 2026-11-20
+        quantity: 10
+    PlanningProductDto:
+      type: object
+      properties:
+        productId:
+          type: integer
+          format: int64
+        sku:
+          type: string
+        name:
+          type: string
+        shelfLifeDays:
+          type: integer
+          format: int32
+        batches:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockBatchDto"
+          description: Active shelf stock, merged by expiry date.
+        salesHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailySalesDto"
+          description: Units sold per day; days without sales are not listed.
+      example:
+        productId: 1
+        sku: SKU-1001
+        name: Milk 1L
+        shelfLifeDays: 180
+        batches:
+          - quantity: 24
+            expirationDate: 2026-12-20
+        salesHistory:
+          - date: 2026-11-20
+            quantity: 10
+    PlanningSnapshotDto:
+      type: object
+      properties:
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningProductDto"
+        unknownSkus:
+          type: array
+          items:
+            type: string
+          description: Requested SKUs that are not in the catalogue.
+      example:
+        products:
+          - productId: 1
+            sku: SKU-1001
+            name: Milk 1L
+            shelfLifeDays: 180
+            batches:
+              - quantity: 24
+                expirationDate: 2026-12-20
+            salesHistory:
+              - date: 2026-11-20
+                quantity: 10
+        unknownSkus:
+          - SKU-9999
+    StockBatchDto:
+      type: object
+      properties:
+        quantity:
+          type: integer
+          format: int32
+        expirationDate:
+          type: string
+          format: date
+      example:
+        quantity: 24
+        expirationDate: 2026-12-20
     ErrorResponse:
       type: object
       description: Business error produced by `GlobalExceptionHandler`.
@@ -6129,8 +7456,8 @@ components:
       description: |-
         JWT access token from `POST /auth/login`, sent as `Authorization: Bearer <token>`.
         The web UI sends the same token in the HttpOnly session cookie `SW_SESSION` instead.
-        Signed with HS256, issuer `smart-warehouse`, valid for 15 minutes. Claims: `sub` (username),
-        `roles` (e.g. `["ROLE_WORKER"]`), `iat`, `exp`.
+        Signed by Keycloak with RS256, valid for 15 minutes. Claims the backend uses: `sub` (Keycloak user ID),
+        `preferred_username`, `email`, `realm_access.roles` (e.g. `["WORKER"]`), `organization` (company alias), `iss`, `exp`.
       scheme: bearer
       bearerFormat: JWT
 servers:
@@ -6157,9 +7484,11 @@ x-tagGroups:
   - name: Purchasing
     tags:
       - Demand Plans
+      - Planning data
       - Replenishment Recommendations
       - Purchase Orders
   - name: Administration
     tags:
       - Authentication
+      - Company members
       - Users

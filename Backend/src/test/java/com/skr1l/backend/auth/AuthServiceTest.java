@@ -153,4 +153,45 @@ class AuthServiceTest {
       () -> authService.register(new RegisterRequestDto("w@example.com", "worker", "password", "kfc")));
     verify(keycloakAdminClient).deleteUser("abc-123");
   }
+
+  @Test
+  void loginShouldAllowActiveUser() {
+    var user = new User();
+    user.setStatus(UserStatus.ACTIVE);
+    when(userRepository.findByUsername("worker")).thenReturn(Optional.of(user));
+    server.expect(requestTo(TOKEN_URI))
+      .andRespond(withSuccess("{\"access_token\":\"kc-token\"}", MediaType.APPLICATION_JSON));
+
+    assertEquals("kc-token", authService.login(new LoginRequestDto("worker", "password")));
+  }
+
+  @Test
+  void loginShouldReportOtherClientErrorsAsBadGateway() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "password")));
+
+    assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+  }
+
+  @Test
+  void loginShouldRejectEmptyIdentityProviderResponse() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withSuccess());
+
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "password")));
+
+    assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+  }
+
+  @Test
+  void loginShouldRejectResponseWithoutAccessToken() {
+    server.expect(requestTo(TOKEN_URI)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+    var exception = assertThrows(ResponseStatusException.class,
+      () -> authService.login(new LoginRequestDto("worker", "password")));
+
+    assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+  }
 }

@@ -386,4 +386,55 @@ public class UserServiceTest {
 
         verify(userRepository).findById(1L);
     }
+
+    @Test
+    void getUserByUsernameShouldReturnUserWhenUserExists() {
+        //Arrange
+        User user = new User();
+        user.setUsername(userDto.username());
+
+        when(userRepository.findByUsername(userDto.username()))
+                .thenReturn(Optional.of(user));
+
+        //Act
+        User result = userService.getUserByUsername(userDto.username());
+
+        //Assert
+        assertEquals(user, result);
+    }
+
+    @Test
+    void getUserByUsernameShouldThrowExceptionWhenUserDoesNotExist() {
+        //Arrange
+        when(userRepository.findByUsername(userDto.username()))
+                .thenReturn(Optional.empty());
+
+        //Act
+        //Assert
+        assertThrows(UserNotFoundException.class,
+                () -> userService.getUserByUsername(userDto.username()));
+    }
+
+    @Test
+    void updateUserShouldAllowKeepingOwnUsernameAndEmail() {
+        //Arrange
+        User user = new User();
+        user.setId(1L);
+        user.setEmail(userDto.email());
+        user.setUsername(userDto.username());
+
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.existsByUsernameInAnyCompany(userDto.username()))
+                .thenReturn(true);
+        when(userRepository.existsByEmailInAnyCompany(userDto.email()))
+                .thenReturn(true);
+        when(passwordEncoder.encode(userDto.password()))
+                .thenReturn("newEncodedPassword");
+
+        //Act
+        userService.updateUser(1L, userDto);
+
+        //Assert
+        assertEquals("newEncodedPassword", user.getPasswordHash());
+    }
 }

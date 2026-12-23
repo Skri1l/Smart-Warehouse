@@ -14,7 +14,7 @@ flowchart LR
     subgraph CI["CI on every PR (path filters per component)"]
         direction TB
         L["lint · format · types"] --> T["unit + integration tests"]
-        T --> C["coverage gate 80 % · e2e · licence audit"]
+        T --> C["coverage gate 90 % · e2e · licence audit"]
     end
     F -.-> CI
     CI -. "green checks + 1 review<br/>required to merge" .-> D
@@ -38,7 +38,7 @@ flowchart LR
 
 | Workflow | Trigger | Stages (steps) | Fails the run when |
 |---|---|---|---|
-| [Backend CI](../.github/workflows/backend-ci.yml) | PR / push touching `Backend/**`; called by Deploy to AWS | JDK 21 + Maven cache → PostgreSQL 17 service container → `./mvnw -B verify`: compile, unit and integration tests, Liquibase migrations against a real database, JaCoCo report and **80 % line-coverage gate** → coverage summary on the run page → test and coverage reports uploaded as an artifact | compilation error, failing test, coverage < 80 % |
+| [Backend CI](../.github/workflows/backend-ci.yml) | PR / push touching `Backend/**`; called by Deploy to AWS | JDK 21 + Maven cache → PostgreSQL 17 service container → `./mvnw -B verify`: compile, unit and integration tests, Liquibase migrations against a real database, JaCoCo report and **90 % line-coverage gate** → coverage summary on the run page → test and coverage reports uploaded as an artifact | compilation error, failing test, coverage < 90 % |
 | [Frontend CI](../.github/workflows/frontend-ci.yml) | PR / push touching `Frontend/**`; called by Deploy to AWS | `npm ci` → **ESLint** → **Prettier** check → **Vitest** unit tests → production build → **Playwright** e2e tests in Chromium (report uploaded on failure) → licence audit of production dependencies | lint error, unformatted file, failing unit or e2e test, build error, disallowed licence |
 | [Device CI](../.github/workflows/device-ci.yml) | PR / push touching `Device/**` | Matrix Python 3.11 (Raspberry Pi OS) and 3.12 → **ruff** lint → **black** format check → **mypy** type check → **pytest** → licence audit (no GPL) | any of the checks |
 | [Vision CI](../.github/workflows/vision-ci.yml) | PR / push touching `Vision/**`; called by Deploy to AWS (unit tests only) | `unit-tests`: API, labels, box filtering without the model. `accuracy`: the real YOLO-World model on 47 labelled photos (ADR-0010), with model weights cached between runs | failing test, accuracy below the threshold in the tests |
@@ -75,7 +75,7 @@ Shared practices across workflows:
 | Build stage | Backend `mvnw verify`, Frontend `npm run build`, Docker images in Deploy to AWS | Backend CI / Frontend CI / Deploy to AWS run logs |
 | Linters and format checks | ESLint + Prettier (frontend), ruff + black + mypy (device), Redocly (OpenAPI), lychee (docs), Spotless (pre-commit) | Steps *Lint* / *Format check* in the run logs. A broken file makes the run red. |
 | Automated tests | JUnit against a PostgreSQL 17 service container (backend), Vitest + Playwright e2e (frontend), pytest (device, vision) | Steps *Verify backend*, *Tests*, *E2E tests* in the run logs |
-| Test and coverage reports | JaCoCo gate 80 %, coverage summary on the run page, `backend-test-reports` artifact; Playwright report artifact on failure | Backend CI run → *Summary* (coverage line) and *Artifacts* |
+| Test and coverage reports | JaCoCo gate 90 %, coverage summary on the run page, `backend-test-reports` artifact; Playwright report artifact on failure | Backend CI run → *Summary* (coverage line) and *Artifacts* |
 | Quality gate blocks merging | Branch protection on `main`/`develop`: required checks + 1 review ([BRANCHING.md](BRANCHING.md)) | A PR with a red check shows "Merging is blocked" |
 | Supply-chain checks | Licence audit (Device, Frontend), ECR scan on push for every image | *Dependency license audit* step; ECR console → image → *Vulnerabilities* |
 | Continuous delivery: static site | [Website Deploy](../.github/workflows/website-deploy.yml) → GitHub Pages | <https://skri1l.github.io/Smart-Warehouse/>, environment *github-pages* in the repository's *Deployments* |

@@ -96,4 +96,16 @@ class PlanningServiceTest {
   private static OrderLine line(int row, String sku, int quantity, LocalDate date) {
     return new OrderLine(row, "B-" + row, sku, "Coca-Cola", quantity, date);
   }
+
+  @Test
+  void nothingIsSavedWhenNoSkuIsKnown() {
+    when(backend.getSnapshot(any(), any(), any(), any()))
+      .thenReturn(new PlanningSnapshotDto(List.of(), List.of("GHOST")));
+
+    PlanningRunDto run = service.run(List.of(line(2, "GHOST", 1, TODAY.plusDays(1))), false, TOKEN);
+
+    assertFalse(run.saved());
+    assertTrue(run.products().isEmpty());
+    verify(backend, never()).saveRecommendations(any(), any());
+  }
 }

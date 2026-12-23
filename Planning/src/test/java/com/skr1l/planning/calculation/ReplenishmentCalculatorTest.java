@@ -15,8 +15,10 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReplenishmentCalculatorTest {
@@ -141,5 +143,48 @@ class ReplenishmentCalculatorTest {
       all.addAll(part);
     }
     return new SalesHistory(MONDAY.minusWeeks(4), MONDAY, all);
+  }
+
+  @Test
+  void negativeLeadTimeIsRejected() {
+    assertThrows(IllegalArgumentException.class,
+      () -> new ReplenishmentCalculator(new WeekdayAverageForecastStrategy(), -1));
+  }
+
+  @Test
+  void emptyBatchesAreIgnored() {
+    ProductPlanDto plan = calculator.plan(product(new StockBatchDto(0, null)),
+      List.of(order("A", 5, TUESDAY)), history(), MONDAY, TUESDAY);
+
+    assertEquals(new DayPlanDto(TUESDAY, 0, 0, 5, 0, 5), plan.days().getFirst());
+  }
+
+  @Test
+  void reasonListsOnlyTheFirstFiveOrderNumbers() {
+    List<OrderLine> orders = IntStream.rangeClosed(1, 6)
+      .mapToObj(number -> order("A" + number, 1, TUESDAY))
+      .toList();
+
+    String reason = calculator.plan(product(), orders, history(), MONDAY, TUESDAY)
+      .recommendations().getFirst().reason();
+
+    assertTrue(reason.contains("[A1, A2, A3, A4, A5, ...]"), reason);
+  }
+
+  @Test
+  void reasonSkipsMissingOrderNumbers() {
+    String reason = calculator.plan(product(), List.of(order(null, 1, TUESDAY), order(" ", 1, TUESDAY)),
+      history(), MONDAY, TUESDAY).recommendations().getFirst().reason();
+
+    assertTrue(reason.contains("ordered 2 + forecast 0"), reason);
+  }
+
+  @Test
+  void tooLongReasonIsShortened() {
+    String reason = calculator.plan(product(), List.of(order("A".repeat(1200), 1, TUESDAY)),
+      history(), MONDAY, TUESDAY).recommendations().getFirst().reason();
+
+    assertEquals(1000, reason.length());
+    assertTrue(reason.endsWith("..."), reason);
   }
 }

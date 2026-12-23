@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -96,5 +97,13 @@ class BackendClientTest {
 
   private PlanningSnapshotDto snapshot() {
     return client.getSnapshot(TOKEN, List.of("COLA"), LocalDate.of(2026, 11, 9), LocalDate.of(2026, 12, 7));
+  }
+
+  @Test
+  void reportsBackendFailureAsUnavailable() {
+    server.expect(requestTo(SNAPSHOT_URL)).andRespond(withServerError());
+
+    BackendUnavailableException exception = assertThrows(BackendUnavailableException.class, this::snapshot);
+    assertTrue(exception.getMessage().contains("backend is unavailable"), exception.getMessage());
   }
 }
