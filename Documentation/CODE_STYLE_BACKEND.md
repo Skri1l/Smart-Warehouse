@@ -1,29 +1,28 @@
 # Backend Code Style (Java / Spring Boot)
 
-Base style: [Google Java Style Guide](https://google.github.io/styleguide/javaguide.html), mechanically enforced by **Spotless** (`google-java-format`) — see `Backend/pom.xml`. Do not hand-format code; run the formatter.
-
-```bash
-cd Backend
-./mvnw spotless:apply    # auto-format before committing
-./mvnw spotless:check    # fails if anything is unformatted (also runs on `verify`/CI)
-```
+Base style: [Google Java Style Guide](https://google.github.io/styleguide/javaguide.html). There is no automatic formatter in the build; [`.editorconfig`](../.editorconfig) sets encoding and indentation, and the rest is checked in review.
 
 ## Package structure
 
-Package root: `com.skr1l.backend`. Organize by **technical layer** at the top level and by **domain module** underneath, so each feature is easy to locate:
+Package root: `com.skr1l.backend`. Organize by **business area** at the top level and by **technical layer** underneath, so each feature is easy to locate:
 
 ```text
 com.skr1l.backend
-├── config/                 Spring configuration (security, OpenAPI, CORS, beans)
-├── common/                 Shared utilities, base classes, generic exceptions
-├── <module>/               e.g. inventory, warehouse, product, auth, recognition
+├── auth/                   sign-in, registration, session cookie, Keycloak client
+├── company/                members of a company, tenant resolver
+├── config/                 security, OpenAPI, Kafka, Keycloak, Vision client settings
+├── exception/              domain exceptions by area, GlobalExceptionHandler, ErrorResponse
+├── logging/                logger wrapper over SLF4J
+├── <area>/                 product, shelf, shelfStock, imageEvent, purchaseOrder, …
 │   ├── controller/         REST controllers — HTTP concerns only
-│   ├── service/            Business logic
+│   ├── service/            interface and its implementation
 │   ├── repository/         Spring Data JPA repositories
-│   ├── entity/             JPA entities
-│   ├── dto/                Request/response DTOs (never expose entities directly)
-│   ├── mapper/             Entity <-> DTO mapping (MapStruct)
-│   └── exception/          Module-specific exceptions
+│   ├── dto/                request/response records (entities are never exposed)
+│   ├── enums/              statuses and types
+│   └── <Entity>.java       JPA entity
+├── planning/               data for the Planning service, import of recommendations
+├── vision/                 reception, background processing and stock update from photographs
+│   └── kafka/              producer, publisher and listener of image events
 └── BackendApplication.java
 ```
 
@@ -36,17 +35,17 @@ com.skr1l.backend
 | Constant (`static final`) | `UPPER_SNAKE_CASE` | `MAX_UPLOAD_SIZE_MB` |
 | Package | `lowercase`, no underscores | `com.skr1l.backend.inventory` |
 | REST controller | `<Resource>Controller` | `ProductController` |
-| Service | `<Domain>Service` (+ `Impl` only if an interface is genuinely needed) | `ReplenishmentService` |
+| Service | `<Domain>Service` + `<Domain>ServiceImpl` for CRUD areas; a plain class if there is one implementation and no controller depends on it | `ProductService`, `CameraStockService` |
 | Repository | `<Entity>Repository` | `ShelfStockRepository` |
-| DTO | `<Purpose><Entity>Request` / `...Response` | `CreateProductRequest`, `ProductResponse` |
-| Test class | `<ClassUnderTest>Test` (unit) / `...IT` (integration) | `ReplenishmentServiceTest`, `ProductControllerIT` |
-| Test method | `should_<expectedBehavior>_when_<condition>` | `should_returnConflict_when_skuAlreadyExists` |
+| DTO | `<Entity>RequestDto` / `<Entity>ResponseDto` | `ProductRequestDto`, `ProductResponseDto` |
+| Test class | `<ClassUnderTest>Test` (unit) / `...IntegrationTest` | `ProductServiceTest`, `AuthIntegrationTest` |
+| Test method | `<method>Should<ExpectedBehavior>When<Condition>` | `createProductShouldThrowExceptionWhenSkuExists` |
 
 ## Layering rules
 
 - **Controllers** only: validate input (`@Valid`), call one service method, map the result to an HTTP response. No business logic in controllers.
 - **Services** contain business logic and orchestrate repositories. Services depend on other services/repositories, never on controllers or DTOs from other modules.
-- **Entities never leave the service layer.** Controllers and clients only ever see DTOs. Use MapStruct mappers for conversion, not manual field-by-field copying.
+- **Entities never leave the service layer.** Controllers and clients only ever see DTOs. The conversion is a private method of the service (`toResponseDto`).
 - Constructor injection only (`private final` fields) — no `@Autowired` on fields. Lombok's `@RequiredArgsConstructor` is preferred over hand-written constructors.
 
 ## Lombok usage
@@ -58,19 +57,19 @@ Avoid `@Data` on JPA entities (it generates `equals`/`hashCode`/`toString` over 
 ## Validation & error handling
 
 - Validate DTOs with Bean Validation annotations (`@NotNull`, `@Size`, `@Positive`, …) at the controller boundary.
-- All exceptions are translated to the common error response documented in [API_GUIDELINES.md](API_GUIDELINES.md) by a single `@RestControllerAdvice` (`common/exception/GlobalExceptionHandler`). Do not `try/catch` and format error JSON in individual controllers.
-- Define domain exceptions per module (e.g. `ProductNotFoundException`) instead of throwing generic `RuntimeException`.
+- All exceptions are translated to the common error response documented in [API_GUIDELINES.md](API_GUIDELINES.md) by a single `@RestControllerAdvice` (`exception/GlobalExceptionHandler`). Do not `try/catch` and format error JSON in individual controllers.
+- Define domain exceptions per module (e.g. `ProductIsNotFoundException`) instead of throwing generic `RuntimeException`.
 
 ## Logging
 
-- Use SLF4J via Lombok's `@Slf4j` (`log.info(...)`, `log.warn(...)`, `log.error(...)`). Never use `System.out.println` / `printStackTrace`.
+- Use the project logger over SLF4J: `private static final AppLogger log = LoggerFactory.getLogger(MyClass.class)` from the package `logging`. Never use `System.out.println` / `printStackTrace`.
 - Do not log sensitive data (passwords, tokens, full request bodies containing personal data).
-- Log at the boundary where the decision is made (e.g. log a rejected low-confidence recognition in the service that rejects it), not redundantly at every layer.
+- Log at the boundary where the decision is made (e.g. log a message that could not be sent in the producer that sends it), not redundantly at every layer.
 
 ## Testing
 
-- Unit tests: JUnit 5 + Mockito, one test class per production class, Arrange-Act-Assert structure, no Spring context unless necessary.
-- Integration tests (`*IT`): load the Spring context, use Testcontainers for PostgreSQL instead of H2, so tests run against the real database engine.
+- Unit tests: JUnit 6.0.3 + Mockito, one test class per production class, Arrange-Act-Assert structure, no Spring context unless necessary.
+- Integration tests: load the Spring context and use a real PostgreSQL 17 with the Liquibase migrations ([ADR-0019](adr/0019-tests-with-postgresql-and-coverage-gate.md)). H2 is used only by the test that starts the empty context.
 - Test method names describe behavior, not implementation (see naming table above).
 - Every new endpoint needs at least: one happy-path controller/integration test and one validation/error-path test.
 
@@ -82,4 +81,4 @@ Avoid `@Data` on JPA entities (it generates `equals`/`hashCode`/`toString` over 
 
 ## Formatting reference
 
-Spotless/`google-java-format` handles indentation (2 spaces), line length, import order and braces automatically — these are not decisions individual contributors need to make. If `./mvnw spotless:check` passes, the formatting is correct.
+Indentation is 2 spaces, one class per file. Do not reformat unrelated code in a feature branch: it hides the change in review.

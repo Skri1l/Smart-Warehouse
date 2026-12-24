@@ -1,73 +1,72 @@
 # Third-Party Notices
 
 The "Smart Warehouse" software includes the third-party components listed
-below. Each component is licensed under its own terms, reproduced in the
-`licenses/` directory. The proprietary license in `LICENSE` applies only to
-the portions of the software authored by its copyright holders and does not
-restrict any rights granted by the licenses below.
+below. Each component is licensed under its own terms. The proprietary license
+in `LICENSE` applies only to the portions of the software authored by its
+copyright holders and does not restrict any rights granted by the licenses
+below.
 
-<!--
-Keep this file up to date:
-- Frontend: `pip-licenses --format=markdown --with-urls` in the frontend venv
-- ML service: same command in its venv
-- Backend: Maven/Gradle license plugin report
-Replace every <version> placeholder with the exact version that ships in the build.
-Reject any new dependency licensed under GPL or AGPL (see ADR 0004).
--->
+The lists contain direct dependencies. Update them together with the manifest
+of the component. A new dependency under GPL or AGPL is not accepted
+([ADR-0004](Documentation/adr/0004-proprietary-license.md)); the only exception
+is the detector of the Vision service, see below.
 
-## Frontend (desktop client)
+## Known conflict: Ultralytics (AGPL-3.0)
 
-### Qt for Python (PySide6, Shiboken6) — version 6.11.2
+The Vision service uses the library Ultralytics, which is distributed under
+AGPL-3.0 or a commercial licence. AGPL-3.0 is not compatible with a proprietary
+product offered over a network. The project is used for the diploma only. Before
+commercial distribution the team has to open the relevant source code, obtain a
+commercial licence or replace the detector
+([ADR-0017](Documentation/adr/0017-open-vocabulary-counting.md)).
 
-- PyPI license classifier: `LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`
-  (Qt/PySide6 is multi-licensed; this project uses it under the **LGPL-3.0-only**
-  branch of that choice — see [ADR-0006](Documentation/adr/0006-frontend-pyside6-desktop.md))
-- License: GNU Lesser General Public License v3.0 (`licenses/LGPL-3.0.txt`,
-  which incorporates `licenses/GPL-3.0.txt`)
-- Copyright: The Qt Company Ltd. and other contributors
-- Source code: https://code.qt.io/cgit/pyside/pyside-setup.git (tag `v6.11.2`)
+## Web UI (`Frontend/package.json`)
 
-### Qt libraries (bundled with PySide6) — version 6.11.2
+| Component | Version | License | Source |
+|---|---|---|---|
+| React, React DOM | 18.3.1 | MIT | https://github.com/facebook/react |
+| React Router | 6.28.0 | MIT | https://github.com/remix-run/react-router |
+| Chart.js | 4.4.6 | MIT | https://github.com/chartjs/Chart.js |
+| react-chartjs-2 | 5.2.0 | MIT | https://github.com/reactchartjs/react-chartjs-2 |
 
-- License: GNU Lesser General Public License v3.0
-- Copyright: The Qt Company Ltd. and other contributors
-- Source code: https://download.qt.io/official_releases/qt/
+`npm run licenses` fails in CI if a runtime dependency, including transitive
+ones, has a license outside the permissive list.
 
-**Replacing the Qt/PySide6 libraries.** The Qt and PySide6 libraries are
-shipped as separate shared library files (`.dll` on Windows, `.so` on Linux,
-`.dylib` / frameworks on macOS) inside the application directory, in the
-`_internal/PySide6/` folder. You may replace them with a compatible modified
-version of the same release. The source code of the exact versions listed
-above is available at the links provided; the copyright holders will also
-provide it on request for at least three years from the date of distribution.
+## Backend and Planning (`Backend/pom.xml`, `Planning/pom.xml`)
 
-**Qt modules that must not be used.** Qt Charts, Qt Data Visualization and any
-other Qt module whose PyPI/Qt licensing is GPL-only (not LGPL) must not be
-added to this project — see [ADR-0006](Documentation/adr/0006-frontend-pyside6-desktop.md).
-Use `pyqtgraph` or `matplotlib` for charting instead.
+Versions without a number are managed by Spring Boot.
 
-### pyqtgraph — version 0.14.0
+| Component | Version | License | Source |
+|---|---|---|---|
+| Spring Boot, Spring Framework, Spring Data JPA, Spring Security, Spring for Apache Kafka | 4.1.1 (Spring Boot) | Apache-2.0 | https://github.com/spring-projects |
+| Hibernate ORM | managed | Apache-2.0 or LGPL-2.1, depending on the version | https://github.com/hibernate/hibernate-orm |
+| Liquibase | managed | Apache-2.0 up to 4.x, Functional Source License from 5.0 | https://github.com/liquibase/liquibase |
+| PostgreSQL JDBC Driver | managed | BSD-2-Clause | https://github.com/pgjdbc/pgjdbc |
+| Apache Kafka Clients | managed | Apache-2.0 | https://github.com/apache/kafka |
+| springdoc-openapi | 3.1.1 | Apache-2.0 | https://github.com/springdoc/springdoc-openapi |
+| Apache POI (Planning) | see `Planning/pom.xml` | Apache-2.0 | https://github.com/apache/poi |
+| Lombok (build time) | managed | MIT | https://github.com/projectlombok/lombok |
 
-- License: MIT (`licenses/pyqtgraph-MIT.txt`)
-- Copyright: 2012 University of North Carolina at Chapel Hill, Luke Campagnola
-- Source code: https://github.com/pyqtgraph/pyqtgraph
+## Vision (`Vision/requirements-docker.txt`)
+
+| Component | License | Source |
+|---|---|---|
+| Ultralytics and the YOLO-World weights it downloads | AGPL-3.0 or commercial | https://github.com/ultralytics/ultralytics |
+| CLIP (fork of Ultralytics) | MIT | https://github.com/ultralytics/CLIP |
+| PyTorch, torchvision | BSD-3-Clause | https://github.com/pytorch/pytorch |
+| OpenCV (`opencv-python`) | Apache-2.0 (OpenCV), MIT (packaging) | https://github.com/opencv/opencv-python |
+| NumPy | BSD-3-Clause | https://github.com/numpy/numpy |
+| FastAPI | MIT | https://github.com/fastapi/fastapi |
+| Uvicorn | BSD-3-Clause | https://github.com/encode/uvicorn |
+| python-multipart | Apache-2.0 | https://github.com/Kludex/python-multipart |
+
+## Device (shelf agent / emulator)
 
 ### httpx — version 0.28.1
 
 - License: BSD 3-Clause (`licenses/httpx-BSD-3-Clause.txt`)
 - Copyright: 2019, Encode OSS Ltd.
 - Source code: https://github.com/encode/httpx
-
-<!-- Add remaining frontend dependencies (including transitive ones, e.g.
-httpcore) from the pip-licenses report here once the project is scaffolded
-and requirements.txt reflects the actual installed set. -->
-
-## Device (shelf agent / emulator)
-
-### httpx — version 0.28.1
-
-Same component and license as listed under Frontend (BSD 3-Clause,
-`licenses/httpx-BSD-3-Clause.txt`).
 
 ### picamera2 and gpiozero (Raspberry Pi only, not bundled)
 
@@ -90,13 +89,13 @@ redistributed with this software and are not in `Device/requirements.txt`
   a PC webcam; not needed on the shelf controller. Pulls in `numpy`
   (BSD 3-Clause).
 
-<!-- Add transitive Device dependencies (httpcore, h11, anyio, certifi, idna)
-from `pip-licenses` in the Device venv when the agent is packaged for release. -->
+## Server images
 
-## Backend
+These programs run in their own containers and are not modified.
 
-<!-- Paste the Maven/Gradle license report summary here: name, version, license, URL. -->
-
-## ML service
-
-<!-- Paste the pip-licenses report for the ML service here. -->
+| Component | Version | License |
+|---|---|---|
+| Apache Kafka | 3.9.0 | Apache-2.0 |
+| Keycloak | 26.8.2 | Apache-2.0 |
+| PostgreSQL (local stack; Amazon RDS on the server) | 17 | PostgreSQL License |
+| Caddy | see `deploy/web/Dockerfile` | Apache-2.0 |

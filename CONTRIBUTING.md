@@ -1,6 +1,6 @@
 # Contributing
 
-This repository is private and worked on by a fixed two-person diploma team, but it follows the same process a production team would, so it survives handover, grading and (if applicable) a future sale.
+This repository is public for the diploma review and proprietary ([LICENSE](LICENSE)). It is worked on by a fixed two-person diploma team, but it follows the same process a production team would, so it survives handover, grading and (if applicable) a future sale.
 
 ## Before you start
 
@@ -28,8 +28,12 @@ This installs the git hooks defined in [.pre-commit-config.yaml](.pre-commit-con
 2. Make focused commits following the [commit convention](Documentation/COMMIT_CONVENTION.md).
 3. Keep the branch in sync: `git fetch && git rebase origin/develop`.
 4. Before opening a PR, run the full local quality gate:
-   - Backend: `./Backend/mvnw -f Backend/pom.xml verify`
-   - Frontend: `ruff check . && black --check . && mypy . && pytest` (from `Frontend/`)
+   - Backend: `./mvnw verify` (from `Backend/`, needs the test database, see [README.md](README.md#testing))
+   - Planning: `mvn verify` (from `Planning/`)
+   - Frontend: `npm run lint && npm run format:check && npm test && npm run test:e2e` (from `Frontend/`)
+   - Device: `ruff check . && black --check . && mypy . && pytest` (from `Device/`)
+   - Vision: `pytest -m "not slow"` (from `Vision/`)
+   - API documentation: `npm run check` (from `Documentation/api/`)
 5. Open a PR into `develop` using the [PR template](.github/pull_request_template.md). Link the ticket.
 6. Address review comments with new commits (don't force-push during review unless asked); squash-merge once approved and CI is green.
 

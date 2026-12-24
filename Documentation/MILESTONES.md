@@ -2,6 +2,21 @@
 
 The project is divided into **8 milestones**. This gives enough checkpoints without turning every week into an artificial milestone. Each milestone has a concrete deliverable that can later be expanded into a separate technical specification.
 
+## Result
+
+The sections below are the original plan and are kept as it was agreed. This table shows what was delivered by 23 December 2026.
+
+| Milestone | Delivered | Changed against the plan |
+|---|---|---|
+| 1. Foundation and architecture | Monorepo, Compose stack, conventions, ADR and RFC process | The desktop client was replaced by a browser UI ([ADR-0012](adr/0012-browser-ui-javascript.md)) |
+| 2. Computer vision and stock updates | Vision service, exact counts on 47 of 47 labelled photographs, update of the balance with a movement and its photograph | Confidence score and manual review were removed from the scope; every count is applied |
+| 3. Product location | Product search, shelves of a product, shelf view | Placement recommendations were removed from the scope |
+| 4. Warehouse and inventory backend | Entities, migrations, REST API, history, OpenAPI | – |
+| 5. Authentication, roles, web UI | Keycloak, three roles, isolation of several companies, responsive UI | Own token issuing was replaced ([ADR-0015](adr/0015-keycloak-for-identity.md)); isolation of companies was added ([ADR-0016](adr/0016-company-isolation-with-discriminator.md)) |
+| 6. Shelf device and image pipeline | Device agent, emulator, upload, background processing through Kafka | Kafka was added ([ADR-0014](adr/0014-background-processing-with-kafka.md)); there is no `REVIEW` status |
+| 7. Demand planning and replenishment | Planning service: order file, forecast, expiration dates, explained recommendations, decision of the manager, internal purchase orders | Planning is started by a manager with an order file and not by a scheduler |
+| 8. Integration, cloud, testing | AWS stack, delivery pipeline, backups, central logs, tests with a coverage gate of 90% | – |
+
 ---
 
 ## Milestone 1 — Project foundation and architecture

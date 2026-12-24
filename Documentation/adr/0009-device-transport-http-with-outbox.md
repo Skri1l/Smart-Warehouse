@@ -1,6 +1,6 @@
 # 0009. Devices push images over HTTP with an ordered on-device outbox
 
-Status: Proposed
+Status: Accepted. Upload endpoint and sign-in were settled later: the device sends the photograph to `POST /devices/{id}/images` ([ADR-0014](0014-background-processing-with-kafka.md)) and signs in as a user of its company ([ADR-0015](0015-keycloak-for-identity.md))
 Date: 2026-10-07 (revised 2026-10-08 against the backend's published Swagger spec)
 
 ## Context

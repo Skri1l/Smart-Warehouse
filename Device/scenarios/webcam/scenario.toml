@@ -18,8 +18,8 @@ heartbeat_interval_s = 30
 [backend]
 base_url = "http://127.0.0.1:8080"
 protocol = "device-images"
-# Recognition takes several seconds; the backend waits up to 180 s for Vision.
-timeout_s = 210
+# The backend answers 202 before recognition.
+timeout_s = 30
 
 [webcam]
 # Photos are kept here as well, like [camera] capture_dir on the Pi.

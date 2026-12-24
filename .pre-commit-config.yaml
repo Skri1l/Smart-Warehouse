@@ -19,16 +19,6 @@ repos:
       - id: ruff-format
         files: ^Device/
 
-  # --- Backend (Java / Spring Boot) ---
-  - repo: local
-    hooks:
-      - id: spotless-apply
-        name: Spotless (Java formatting)
-        entry: bash -c 'cd Backend && ./mvnw -q spotless:apply'
-        language: system
-        files: ^Backend/.*\.java$
-        pass_filenames: false
-
   # --- Commit message ---
   - repo: https://github.com/commitizen-tools/commitizen
     rev: v3.29.0

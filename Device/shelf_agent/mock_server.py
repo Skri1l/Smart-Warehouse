@@ -41,6 +41,7 @@ from shelf_agent.transport.client import DEVICE_KEY_HEADER
 
 logger = logging.getLogger(__name__)
 
+LOGIN_ROUTE = re.compile(r"^/auth/login$")
 DEVICES_ROUTE = re.compile(r"^/devices/?$")
 DEVICE_ROUTE = re.compile(r"^/devices/(?P<id>\d+)/?$")
 HEARTBEAT_ROUTE = re.compile(r"^/devices/(?P<id>\d+)/heartbeat/?$")
@@ -239,7 +240,9 @@ class _Handler(BaseHTTPRequestHandler):
         # the error status.
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         try:
-            if DEVICES_ROUTE.match(self.path):
+            if LOGIN_ROUTE.match(self.path):
+                self._reply(200, {"accessToken": "mock-token"})
+            elif DEVICES_ROUTE.match(self.path):
                 self._create_device(body)
             elif IMAGE_EVENTS_ROUTE.match(self.path):
                 self._create_image_event(body)

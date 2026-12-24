@@ -4,3 +4,5 @@
 weights/
 # Logs and pid files of scripts/pipeline.sh.
 .pipeline/
+# Bytecode of the helper scripts.
+scripts/__pycache__/

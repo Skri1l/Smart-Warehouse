@@ -1,6 +1,6 @@
 # 0002. Static site for desktop installer download and onboarding
 
-Status: Accepted — decision recorded in [ADR-0007](../adr/0007-static-site-for-installer-and-onboarding.md)
+Status: Superseded by [ADR-0012](../adr/0012-browser-ui-javascript.md) — the decision was recorded in [ADR-0007](../adr/0007-static-site-for-installer-and-onboarding.md). There are no installers: the site now introduces the browser UI
 Author(s): Uladzislau Mikhayevich
 Date: 2026-10-01
 Related: NFR-07 (desktop support) in [PROJECT_DOCUMENTATION.md](../PROJECT_DOCUMENTATION.md), [ADR-0006](../adr/0006-frontend-pyside6-desktop.md), Milestone 8

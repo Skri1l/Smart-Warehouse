@@ -30,10 +30,11 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     checkInFlight.current = true;
     (async () => {
       try {
-        const current = await authApi.fetchCurrentUser();
+        const current = await authApi.fetchCurrentUser({ signal: controller.signal });
         if (active && !signedInDuringCheck.current) setUser(current);
       } catch {
         if (active && !signedInDuringCheck.current) setUser(null);
@@ -50,6 +51,7 @@ export function AuthProvider({ children }) {
     });
     return () => {
       active = false;
+      controller.abort();
       unsubscribe();
     };
   }, []);

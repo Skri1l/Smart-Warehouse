@@ -7,6 +7,7 @@ import { useSession } from './helpers.js';
  * See Documentation/design/DESIGN_SYSTEM.md.
  */
 const VIEWPORTS = [
+  { name: 'small phone portrait', width: 360, height: 640, touch: true },
   { name: 'phone portrait', width: 375, height: 812, touch: true },
   { name: 'phone landscape', width: 812, height: 375, touch: true },
   { name: 'tablet portrait', width: 768, height: 1024, touch: true },

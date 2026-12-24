@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Smart Warehouse - hosted stack (ADR-0011, ADR-0013). One EC2 instance running the
-  Docker Compose stack (Caddy + web UI, backend, vision) behind an Elastic IP, Amazon RDS
+  Docker Compose stack (Caddy + web UI, backend, Keycloak, Kafka, vision, Planning) behind an Elastic IP, Amazon RDS
   PostgreSQL, S3 for backups, ECR for images, Secrets Manager for secrets, CloudWatch Logs,
   and an IAM role that GitHub Actions assumes through OIDC to build and deploy.
   Deleting the stack deletes every resource it created (empty the backup bucket first).

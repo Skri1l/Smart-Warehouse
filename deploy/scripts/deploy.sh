@@ -70,7 +70,7 @@ if [[ "$(psql_rds "SELECT 1 FROM pg_database WHERE datname = 'keycloak'")" != 1 
 fi
 
 # Production realm: the repository realm without the demo users (worker/manager/admin with
-# the user name as password) and without the Planning client, which is not deployed here.
+# the user name as password) and without the demo companies they belong to.
 # Keycloak imports it only while the realm does not exist yet. The file holds no secrets:
 # the client secret is a placeholder filled from KEYCLOAK_BACKEND_CLIENT_SECRET.
 mkdir -p "$(dirname "$REALM_FILE")"
@@ -80,6 +80,7 @@ realm = json.load(open(sys.argv[1], encoding="utf-8"))
 keep = "smart-warehouse-backend"
 realm["clients"] = [c for c in realm.get("clients", []) if c.get("clientId") == keep]
 realm["users"] = [u for u in realm.get("users", []) if u.get("serviceAccountClientId") == keep]
+realm.pop("organizations", None)
 json.dump(realm, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
 PY
 chmod 644 "$REALM_FILE"

@@ -11,7 +11,7 @@
 base_url = "http://127.0.0.1:8080"
 # Upload the photo; the backend recognises it and updates the shelf stock.
 protocol = "device-images"
-timeout_s = 210
+timeout_s = 30
 
 [device]
 # Must exist in the backend. Shelf 1 is the physical device.

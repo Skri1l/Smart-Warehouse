@@ -1,6 +1,6 @@
 # 0011. Host all server-side components on a server we operate
 
-Status: Accepted
+Status: Accepted. The tenancy rule (one stack per company) is replaced by [ADR-0016](0016-company-isolation-with-discriminator.md)
 Date: 2026-11-17
 
 ## Context

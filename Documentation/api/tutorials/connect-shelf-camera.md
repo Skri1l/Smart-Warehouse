@@ -215,7 +215,7 @@ curl http://localhost:8080/devices/1 -H "Authorization: Bearer $TOKEN"
 
 Steps 6–7 are what the shelf agent automates: heartbeats, photos on a trigger, and an outbox that retries uploads in capture order.
 
-> The agent signs in as a backend user: see [Device/README.md](../../../Device/README.md#against-the-real-backend) for the credentials it needs.
+> The agent signs in as a backend user: set `SW_USERNAME` and `SW_PASSWORD` ([Device/README.md](../../../Device/README.md#sign-in)).
 
 - **On a PC (no camera):** the emulator registers its devices and uploads the demo photos for the shelves in a scenario:
 

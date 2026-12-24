@@ -11,8 +11,8 @@ This guide takes you from a fresh clone to your first API calls in about 10 minu
 
 ## 1. Prerequisites
 
-- **Docker** with Docker Compose. This is the easiest option: it starts PostgreSQL, the Vision service and the backend together.
-- Or, without Docker: **Java 21** and **PostgreSQL 15+** for the backend only (photo upload then needs the Vision service from [`Vision/`](../../Vision/README.md)).
+- **Docker** with Docker Compose. This is the easiest option: it starts PostgreSQL, Keycloak, Kafka, the Vision service, Planning and the backend together.
+- Or run only the backend from the sources: **Java 21**, with PostgreSQL 17, Keycloak and Kafka reachable (photo upload also needs the Vision service from [`Vision/`](../../Vision/README.md)).
 - `curl`, or any HTTP client (Postman, Insomnia, HTTPie).
 
 ## 2. Start the backend
@@ -21,16 +21,16 @@ This guide takes you from a fresh clone to your first API calls in about 10 minu
 
 ```bash
 cd Backend
-cp .env.example .env          # set POSTGRES_PASSWORD and the Keycloak secrets; change ports if 8080/5432/8180 are taken
-docker compose up -d --build  # postgres + keycloak + vision + backend + planning
+cp .env.example .env          # works as it is for a local start; change ports if 8080/8081/5432/8180/9092 are taken
+docker compose up -d --build  # postgres + keycloak + kafka + vision + backend + planning
 ```
 
-**Without Docker** (PostgreSQL already running, database `smart_warehouse`):
+**From the sources** (PostgreSQL with the database `smart_warehouse`, Keycloak and Kafka already running):
 
 ```bash
 cd Backend
 export SPRING_DATASOURCE_USERNAME=smart_warehouse SPRING_DATASOURCE_PASSWORD=<your password>
-export KEYCLOAK_CLIENT_SECRET=<backend client secret>   # Keycloak must be reachable at http://localhost:8180 (realm smart-warehouse)
+export KEYCLOAK_CLIENT_SECRET=<backend client secret>   # Keycloak at http://localhost:8180 (realm smart-warehouse), Kafka at localhost:9092
 ./mvnw spring-boot:run
 ```
 
@@ -123,7 +123,7 @@ Prefer clicking? Open `http://localhost:8080/swagger-ui.html`, press **Authorize
 
 | Topic | Rule |
 |---|---|
-| Base URL | `http://localhost:8080`. Paths start at the root, e.g. `/products`. A `/api/v1` prefix is planned ([API_GUIDELINES.md](../API_GUIDELINES.md)). |
+| Base URL | `http://localhost:8080`. Paths start at the root, e.g. `/products`. On the server the proxy publishes the API under `/api/v1`. |
 | Authentication | `Authorization: Bearer <token>` from `POST /auth/login`, valid 15 minutes. Only `/auth/login`, `/auth/register` and `/auth/logout` are public. |
 | Roles | The token carries the role (`WORKER`, `MANAGER`, `ADMIN`). `/planning/**` needs `MANAGER` or `ADMIN`, `/users/**` and `/company/**` need `ADMIN`, everything else needs any of the three; otherwise the answer is `403`. |
 | Create | `POST` → `201` with the new ID as a bare number. The photo upload is asynchronous: `202` with the image event ID. |
