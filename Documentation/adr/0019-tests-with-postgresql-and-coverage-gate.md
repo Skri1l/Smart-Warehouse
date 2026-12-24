@@ -9,7 +9,7 @@ The most dangerous errors of the system are silent: a wrong balance, a duplicate
 
 ## Decision
 
-- Unit tests with JUnit 5 and Mockito check the rules of services without a database.
+- Unit tests with JUnit 6.0.3 and Mockito check the rules of services without a database.
 - Controller tests with MockMvc check routes, validation and response codes.
 - Repository and integration tests run on PostgreSQL 17 with the real Liquibase migrations.
 - Kafka, Keycloak and Vision are replaced by substitutes.

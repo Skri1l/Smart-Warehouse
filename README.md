@@ -6,7 +6,7 @@ For the full product specification (goals, scope, domain model, business flows) 
 
 ## How it works
 
-A shelf device photographs its shelf and sends the picture to the backend. The backend stores it, answers at once and processes it in the background through Kafka: the Vision service counts the goods, and the backend saves the count, the new balance and the movement in one transaction. Planning combines known orders with the usual sales of a weekday and recommends purchases, which a manager approves or rejects. Several companies share one installation and see only their own data.
+A shelf device photographs its shelf and sends the picture to the backend. The backend stores it, answers at once and processes it in the background through Kafka: the Vision service counts the goods, and the backend saves the count, the new balance and, if the quantity has changed, a movement in one transaction. Planning combines known orders with the usual sales of a weekday and recommends purchases, which a manager approves or rejects. Several companies share one installation and see only their own data.
 
 ![Components](Documentation/diagrams/components.svg)
 
@@ -58,7 +58,7 @@ Requirements, stakeholders, user stories and risks: [Documentation/REQUIREMENTS.
 | Requirement | Where |
 |---|---|
 | Phone, tablet, desktop; orientation; browser zoom | Mobile-first layout, breakpoints and navigation per device: [DESIGN_SYSTEM.md](Documentation/design/DESIGN_SYSTEM.md#devices-and-layout) |
-| Responsive grid, relative units, no overlaps, navigation everywhere | CSS Grid/Flex + `rem`; checked on every screen × 6 viewports by [`e2e/adaptive.spec.js`](Frontend/e2e/adaptive.spec.js) |
+| Responsive grid, relative units, no overlaps, navigation everywhere | CSS Grid/Flex + `rem`; checked on every screen × 7 viewports from 360 px by [`e2e/adaptive.spec.js`](Frontend/e2e/adaptive.spec.js) |
 | 44px touch targets, WCAG 2.1 AA contrast | [`tokens.css`](Frontend/src/styles/tokens.css) `--touch-target`; contrast table in [DESIGN_SYSTEM.md](Documentation/design/DESIGN_SYSTEM.md#text-contrast-wcag-21-aa-needs-451); both asserted by the e2e suite |
 | Consistent palette and typography | Single token set [`tokens.css`](Frontend/src/styles/tokens.css), exported for Figma: [`figma-tokens.json`](Documentation/design/figma-tokens.json) |
 | Mockups for 3 devices + component library | [Figma: Smart Warehouse — Adaptive UI](https://www.figma.com/design/2cT9dahpeFuGZmCCnzSU1X/Smart-Warehouse-%E2%80%94-Adaptive-UI) (view-only, no sign-in): pages *Foundations* (colours, type, spacing, grid, contrast), *Components* (11 reusable components with variants), *Screens* (Login, Dashboard, Products, Review on 375 / 768 / 1440, plus phone and tablet landscape) |
@@ -213,7 +213,7 @@ The project uses automated unit, integration, component, and end-to-end tests.
 
 ### Backend testing
 
-- JUnit 5 and Mockito for unit testing.
+- JUnit 6.0.3 and Mockito for unit testing.
 - Spring Boot Test and MockMvc for API integration testing.
 - PostgreSQL 17 with the real Liquibase migrations for repository and integration tests.
 - Authentication, JWT validation, protected endpoint access and isolation of companies.
@@ -282,5 +282,5 @@ The frontend pipeline executes unit, component, and end-to-end tests.
 
 | Name | Primary responsibility |
 |---|---|
-| Ivan Samal | Backend, database, recognition service and its integration, planning, security, server tests |
-| Uladzislau Mikhayevich | Web UI, shelf device and emulator, CI/CD, cloud deployment, API documentation |
+| Ivan Samal | Backend, database, first version of the recognition service and its integration, planning, security, server tests |
+| Uladzislau Mikhayevich | Web UI, YOLO-World detector with its accuracy tests and experiment, shelf device and emulator, CI/CD, cloud deployment, API documentation |

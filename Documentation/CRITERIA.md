@@ -64,7 +64,7 @@ Decision: [ADR-0019](adr/0019-tests-with-postgresql-and-coverage-gate.md).
 | Requirement | Implementation | Where to check | State |
 |---|---|---|---|
 | Instructions for running tests | Section *Testing* | [README.md](../README.md#testing) | Met |
-| Unit tests with normal and boundary cases | JUnit 5, Mockito | [`Backend/src/test`](../Backend/src/test/java/com/skr1l/backend), [`Planning/src/test`](../Planning/src/test/java) | Met |
+| Unit tests with normal and boundary cases | JUnit 6.0.3, Mockito | [`Backend/src/test`](../Backend/src/test/java/com/skr1l/backend), [`Planning/src/test`](../Planning/src/test/java) | Met |
 | Integration tests of API, database and access | Spring Boot Test, MockMvc, PostgreSQL | [`AuthIntegrationTest`](../Backend/src/test/java/com/skr1l/backend/auth/AuthIntegrationTest.java), repository tests | Met |
 | Processing of photographs | Tests of reception, messages, background processing, Vision client and stock update; the broker and Vision are replaced by substitutes | [`vision`](../Backend/src/test/java/com/skr1l/backend/vision) | Met |
 | Coverage of at least 70% | 99.80% of lines in the last recorded run, 710 tests; the build requires 90% | [`Backend/pom.xml`](../Backend/pom.xml), [README.md](../README.md#backend-coverage) | Met |

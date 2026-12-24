@@ -17,7 +17,7 @@ In the first version, a device sent a photograph and waited until the backend ha
 
 We will separate reception from recognition with the Kafka topic `image-events`.
 
-- The backend stores the file, creates an event with the status `RECEIVED` and answers `202` with the event id.
+- The backend stores the file, creates an event with the status `RECEIVED` and answers `202` with the event id. The answer does not wait for recognition; whether the device receives it before the consumer starts is not guaranteed.
 - The message is sent after the database transaction has been committed (`@TransactionalEventListener`, `AFTER_COMMIT`), so a consumer never receives an event that does not exist.
 - The message holds the event id, the shelf id and the company alias. The photograph stays in file storage.
 - The key is the shelf id. The topic has three partitions, so photographs of one shelf are processed in order and different shelves in parallel.

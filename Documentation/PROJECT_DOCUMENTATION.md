@@ -190,11 +190,11 @@ Values of the main statuses:
 
 1. The device sends a photograph with its capture time.
 2. The backend checks the device and the file, stores the photograph and creates an event with the status `RECEIVED`.
-3. After the transaction is committed, the backend sends the event id, the shelf id and the company alias to Kafka and answers `202` with the event id.
+3. After the transaction is committed, the backend sends the event id, the shelf id and the company alias to Kafka and answers `202` with the event id. The answer does not wait for recognition, but the order is not guaranteed: the consumer may start before the device has received it.
 4. The consumer reads the message, sets `PROCESSING` and sends the photograph to Vision.
 5. Vision returns the count.
 6. The backend locks the stock record of the shelf and rejects a photograph that is not newer than the last processed one.
-7. The count, the new balance, the movement and the status `PROCESSED` are saved in one transaction.
+7. The count, the new balance and the status `PROCESSED` are saved in one transaction. If the quantity has changed, the same transaction creates a movement with a reference to the photograph.
 
 If Vision fails or a check does not pass, the balance stays unchanged, the event stays in `PROCESSING` and the reason is in the backend log. If Kafka is unreachable, the event stays in `RECEIVED`. What to do: [runbook](../Backend/runbooks/image-recognition-pipeline-degraded.md).
 
@@ -260,10 +260,10 @@ Errors of background processing cannot be returned to the device: they are writt
 
 | Component | Tests |
 |---|---|
-| Backend | Unit tests (JUnit 5, Mockito), controller tests (MockMvc), integration tests with PostgreSQL 17 and the real migrations; line coverage gate 90% |
+| Backend | Unit tests (JUnit 6.0.3, Mockito), controller tests (MockMvc), integration tests with PostgreSQL 17 and the real migrations; line coverage gate 90% |
 | Planning | Unit tests of the calculation, controller tests, reading of the order file |
 | Vision | Tests of the API and of box filtering; exact count on 47 labelled photographs with the real model |
-| Web UI | Vitest, Testing Library, Playwright scenarios and layout checks on six screen sizes |
+| Web UI | Vitest, Testing Library, Playwright scenarios and layout checks on seven screen sizes, from 360 pixels |
 | Device | pytest, including the emulator against the mock server |
 
 The labelled photographs were also used to choose the settings of the detector, so the result shows feasibility and not the accuracy in a real warehouse. How to run the tests: section 17.
@@ -295,7 +295,7 @@ The labelled photographs were also used to choose the settings of the detector, 
 |---|---|---|
 | Backend and API | business logic, processing of photographs, planning | API documentation |
 | Database | model, migrations, isolation of companies | |
-| Recognition | counting service, integration with the backend | |
+| Recognition | first version of the counting service, integration with the backend | YOLO-World detector and its settings, labelled photographs, accuracy tests, second product, confidence experiment |
 | Security | Keycloak, roles, protection of operations | session of the web UI |
 | Testing | Backend and Planning | web UI and device |
 | Web UI | | design and implementation |
@@ -483,7 +483,7 @@ Swagger UI contains the implemented REST endpoints and allows developers to insp
 
 Backend tests use:
 
-- JUnit 5;
+- JUnit 6.0.3;
 - Mockito;
 - Spring Boot Test;
 - Spring MVC testing tools;

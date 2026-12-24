@@ -68,7 +68,7 @@ Avoid `@Data` on JPA entities (it generates `equals`/`hashCode`/`toString` over 
 
 ## Testing
 
-- Unit tests: JUnit 5 + Mockito, one test class per production class, Arrange-Act-Assert structure, no Spring context unless necessary.
+- Unit tests: JUnit 6.0.3 + Mockito, one test class per production class, Arrange-Act-Assert structure, no Spring context unless necessary.
 - Integration tests: load the Spring context and use a real PostgreSQL 17 with the Liquibase migrations ([ADR-0019](adr/0019-tests-with-postgresql-and-coverage-gate.md)). H2 is used only by the test that starts the empty context.
 - Test method names describe behavior, not implementation (see naming table above).
 - Every new endpoint needs at least: one happy-path controller/integration test and one validation/error-path test.

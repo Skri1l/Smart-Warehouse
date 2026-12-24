@@ -18,9 +18,12 @@ export function login(username, password) {
   return http.post('/auth/login', { username, password });
 }
 
-/** @returns {Promise<import('./types.js').CurrentUser>} */
-export function fetchCurrentUser() {
-  return http.get('/auth/me');
+/**
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<import('./types.js').CurrentUser>}
+ */
+export function fetchCurrentUser(options) {
+  return http.get('/auth/me', options);
 }
 
 /** @returns {Promise<void>} */

@@ -4,12 +4,14 @@ Goals, stakeholders, user stories, quality requirements and risks of the project
 
 ## Goals and indicators
 
-| Business goal | Indicator | Baseline | Target |
-|---|---|---|---|
-| Accurate counting | Labelled photographs with an exact count, checked automatically in the pipeline | 1 of 25 (detector without open vocabulary) | 47 of 47 |
-| Correct replenishment | Planning examples solved correctly | 15 of 20 (first version, 30 October 2026) | 20 of 20 |
-| Less manual work | Median hands-on time per stock change, compared with manual registration | Not measured | At most 70% of manual time |
-| Usable system | Users who complete three key tasks without help | Not measured | At least 4 of 5 |
+| Business goal | Indicator | Target | State |
+|---|---|---|
+| Exact counts on labelled photographs | 25 of 25 cans, 22 of 22 paper rolls | Achieved on both sets. The settings were chosen on the same photographs |
+| Planning examples solved correctly | 20 of 20 | Not evaluated: the module was rewritten after the first measurement, and the 20 examples were not repeated |
+| Hands-on time compared with manual registration | At most 70% | Not evaluated: no measurement sessions were held |
+| Users completing three tasks without help | At least 4 of 5 | Not evaluated: no sessions with users were held |
+
+The two sets of photographs have different starting points and are not compared with each other. The cans were counted by the original COCO detector. The paper rolls were added in December, when this detector had already been replaced, so their baseline is the setting used for cans. The first planning version (30 October 2026) subtracted orders from the current stock and took into account neither expiration dates nor regular sales.
 
 State in December 2026:
 
@@ -30,7 +32,7 @@ State in December 2026:
 | Worker | Speed | Medium | To find a product without searching the whole warehouse | Product page with the shelves on which it is stored, interface for a phone |
 | Accounting | Evidence for recorded quantities | Medium | Confirmation of when and why a quantity changed | History with time, type, source and photograph |
 | Project team and supervisor | A complete and verifiable project | High | Clear scope, testable requirements, documentation | Backlog with priorities, architecture decision records, automated checks |
-| Shelf device (technical participant) | Delivery of photographs | Low | A stable interface and an answer without a long wait | Upload is confirmed before recognition; photographs are kept in an outbox during a failure of the connection |
+| Shelf device (technical participant) | Delivery of photographs | Low | A stable interface and an answer without a long wait | The answer does not wait for recognition; photographs are kept in an outbox during a failure of the connection |
 
 The influence is a qualitative assessment by the team and not the result of a survey.
 
@@ -59,12 +61,22 @@ The backlog was refined after the business analysis. The original identifiers we
 | US19 | As a developer of the team, I want documented interfaces so that the application, the device and the recognition service communicate consistently. | Should | Implemented |
 | US20 | As a user, I want to work in a browser on a phone, tablet or computer so that I do not have to install an application. | Should | Implemented |
 
+### Removed or changed stories
+
+| Story | Priority | Decision and reason |
+|---|---|---|
+| US09. Review of doubtful counts | Must | Removed. The experiment showed that the quality rule finds 72% of wrong counts but almost none caused by covered goods. A review would add work without making the count reliable. A wrong count is corrected afterwards with the help of the history |
+| US12. Shelf suggestion for incoming goods | Should | Removed. The story was on the agreed list of functions to drop first if time ran short |
+| US20. Packaged desktop application | Should | Changed. The system became a hosted service, so a browser application replaced the installer |
+| US21. Requests sent to a supplier | Won’t | Removed. It was planned for a future release from the beginning |
+| US22. Notifications about shortages | Could | Removed. It was the first function on the list to drop |
+
 ## Non-functional requirements
 
 | ID | Quality | Requirement | Verification | State |
 |---|---|---|---|---|
 | NFR01 | Performance | At least 95% of read requests are completed within two seconds | 500 read requests, of which at least 475 must meet the limit | Not measured |
-| NFR02 | Performance | The upload of a photograph is confirmed before recognition starts | Controller test: answer 202 with the identifier of the event | Met |
+| NFR02 | Performance | The answer to an upload does not wait for recognition | Controller test: answer 202 with the identifier of the event; recognition runs in a separate consumer | Met |
 | NFR03 | Integrity | Repeated, outdated and interrupted uploads do not create duplicate movements or partial changes | Tests of background processing and of the stock update; the update is one transaction | Met |
 | NFR04 | Security | All remote connections use TLS 1.2 or later | Configuration of the proxy; HTTP is redirected to HTTPS | Met by configuration |
 | NFR05 | Security | Permissions are checked on the server | `AuthIntegrationTest` | Met for planning, users and company members; ordinary operations are open to all roles |
@@ -72,9 +84,9 @@ The backlog was refined after the business analysis. The original identifiers we
 | NFR07 | Availability | At least 99% of checks succeed during a 72-hour test | One check per minute: at least 4,277 of 4,320 must succeed | Not measured |
 | NFR08 | Recoverability | A backup of the databases and photographs is made once a day | Scheduled job, storage in Amazon S3 for 14 days | Implemented |
 | NFR09 | Traceability | Every automatic change can be followed back to its photograph | The movement refers to the image event; tests of the stock update | Met |
-| NFR10 | Usability | The interface works from a width of 360 pixels | End-to-end tests of the web interface with six screen sizes | Tested at 375 pixels and wider |
+| NFR10 | Usability | The interface works from a width of 360 pixels | Layout tests of eight screens in seven sizes, the smallest is 360 pixels wide | Met |
 | NFR11 | Usability | At least four of five users complete the key tasks without help | Session with test users | Not measured |
-| NFR12 | Maintainability | All interfaces are described with OpenAPI | The pipeline rebuilds the description from the exported specification, checks it and fails if the committed file is out of date | Met |
+| NFR12 | Maintainability | All interfaces are described with OpenAPI | The pipeline rebuilds the description and fails if the stored file is out of date | Met |
 | NFR13 | Maintainability | Line coverage of the server code is at least 90% | JaCoCo in the build: 99.80% in the last recorded run | Met |
 | NFR14 | Privacy | Cameras are directed at goods; photographs are available only to signed-in members of the company | Placement rules for the customer; access rules of the server | Access rules met; placement depends on the customer |
 

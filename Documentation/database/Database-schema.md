@@ -6,7 +6,7 @@ All columns, types and constraints: [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
 
 ## Working tables
 
-An arrow leads from a foreign key to the referenced table. Every table also has the mandatory column `company_alias`.
+An arrow leads from a foreign key to the referenced table. A dashed arrow marks an optional reference: a manual movement has no photograph. Every table also has the mandatory column `company_alias`.
 
 ![Entity-relationship diagram of the working tables](../diagrams/er.svg)
 
