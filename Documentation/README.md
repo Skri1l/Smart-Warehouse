@@ -13,14 +13,24 @@ All documentation is Markdown, lives in this repository, and changes go through 
 
 | Document | Purpose |
 |---|---|
-| [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) | Product spec: goals, scope, domain model, requirements, architecture |
-| [MILESTONES.md](MILESTONES.md) | 12-week delivery plan |
-| [BA_SUMMARY.md](BA_SUMMARY.md) | Summary of answers for the business analyst: vision, problem, goals, high-level solution |
+| [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) | Product spec: goals, scope, requirements, architecture, domain model, flows, how to run and test |
+| [REQUIREMENTS.md](REQUIREMENTS.md) | Indicators, stakeholders, user stories, non-functional requirements, risk register |
+| [CRITERIA.md](CRITERIA.md) | Checklists for the complexity criteria: Back-end, Database, Machine Learning, Security, Testing |
+| [MILESTONES.md](MILESTONES.md) | 12-week delivery plan and what was delivered |
+| [BA_SUMMARY.md](BA_SUMMARY.md) | Summary for the business analyst: vision, problem, goals, scope, high-level solution |
 | [Device/USER_GUIDE.md](../Device/USER_GUIDE.md) | How to run the shelf emulator / device against the backend and for the demo |
-| [PIPELINE_RUN.md](PIPELINE_RUN.md) | The whole chain on one PC with `scripts/pipeline.sh`: backend + PostgreSQL in Docker, Vision, emulator or webcam, data in Swagger |
+| [PIPELINE_RUN.md](PIPELINE_RUN.md) | The whole chain on one PC with `scripts/pipeline.sh`: backend, PostgreSQL, Keycloak and Kafka in Docker, Vision, emulator or webcam, data in Swagger |
 | [CI_CD.md](CI_CD.md) | All GitHub Actions workflows: stages, quality gates, secrets, criteria checklist |
 | [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) | AWS deployment: architecture, resources, network, secrets, step-by-step setup, verification, teardown |
 | [KEYCLOAK.md](KEYCLOAK.md) | Authentication and roles through Keycloak: login flow, token validation, local run, configuration |
+
+## Database and diagrams
+
+| Document | Purpose |
+|---|---|
+| [database/Database-schema.md](database/Database-schema.md) | Logical schema with ER diagrams, rules enforced by the database |
+| [database/DATA_DICTIONARY.md](database/DATA_DICTIONARY.md) | Every table and column: type, nullability, keys |
+| [diagrams/](diagrams) | Context, components, sequence, entity-relationship and deployment diagrams (SVG). The explanatory notes use the same files |
 
 ## Hardware
 
@@ -57,15 +67,15 @@ Rule of thumb: an **RFC** explores a problem and can change while in review; an 
 
 ## Operations
 
-Runbooks (what to do when a specific alert/symptom happens) live next to the service they operate, not here: [Backend/runbooks/](../Backend/runbooks/). `Frontend/runbooks/` follows once the frontend is a deployed, operated service.
+Runbooks (what to do when a specific alert/symptom happens) live next to the service they operate, not here: [Backend/runbooks/](../Backend/runbooks/). The web UI is static files served by Caddy and has no runbook of its own.
 
 ## Reference documentation (generated, not hand-written)
 
 Hand-maintained API reference drifts from the code the moment someone changes a method signature and forgets the doc. Reference material is instead generated from the source of truth:
 
-- **Backend REST API:** [springdoc-openapi](https://springdoc.org/) generates the OpenAPI spec and Swagger UI directly from controller/DTO annotations — see [API_GUIDELINES.md](API_GUIDELINES.md). Once the first controllers exist (Milestone 2), `GET /v3/api-docs` and `/swagger-ui.html` are the canonical, always-current API reference; nothing about request/response shapes should be hand-documented elsewhere.
+- **Backend REST API:** [springdoc-openapi](https://springdoc.org/) generates the OpenAPI spec and Swagger UI directly from controller/DTO annotations — see [API_GUIDELINES.md](API_GUIDELINES.md). `GET /v3/api-docs` and `/swagger-ui.html` are the canonical, always-current API reference; nothing about request/response shapes should be hand-documented elsewhere.
 - **Backend internals:** `./mvnw javadoc:javadoc` generates browsable Javadoc from the class/method comments described in [CODE_STYLE_BACKEND.md](CODE_STYLE_BACKEND.md), for internal (non-API) reference.
 - **Frontend:** the browser UI is a consumer of the backend API, not a library with its own public API surface, so it does not need a separate generated reference (no Sphinx/mkdocstrings doc site) at this stage — its `src/api/` modules (see [CODE_STYLE_FRONTEND.md](CODE_STYLE_FRONTEND.md)) is written against the generated OpenAPI spec instead of a hand-maintained one (see [API_GUIDELINES.md](API_GUIDELINES.md)). Doxygen/DocFX/TypeDoc don't apply — those target C++/.NET/TypeScript codebases, none of which are in this stack.
-- **Third-party components:** [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) is regenerated from each component's actual installed version via `pip-licenses` (frontend/ML) and the Maven license plugin (backend) rather than hand-maintained from memory — see [ADR-0006](adr/0006-frontend-pyside6-desktop.md).
+- **Third-party components:** [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists the direct dependencies of every component with their licences. The pipelines of the web UI and the device audit the licences of the installed packages.
 
-CI does not yet publish the generated OpenAPI spec anywhere, because there are no controllers to generate it from yet. Once Milestone 2 adds real endpoints, add a CI step that fails the build if `/v3/api-docs` can't be generated, so the reference can never silently go stale.
+The exported specification is committed in [api/](api/README.md). CI rebuilds `openapi.yaml` from it, validates it and publishes it to GitHub Pages. The export itself is a manual step after a change of a controller or DTO: `npm run export && npm run build`.

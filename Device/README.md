@@ -47,7 +47,7 @@ python -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-No backend at hand? Start the mock server in one terminal. It implements the same device endpoints as the backend's Swagger (`/devices`, `/devices/{id}/heartbeat`, `/image-events`) and logs every event:
+No backend at hand? Start the mock server in one terminal. It implements the same device endpoints as the backend's Swagger (`/auth/login`, `/devices`, `/devices/{id}/heartbeat`, `/devices/{id}/images`, `/image-events`) and logs every event:
 
 ```bash
 python -m shelf_agent mock-server --port 8080
@@ -88,16 +88,17 @@ Useful flags:
 ### Against the real backend
 
 1. Start the backend (`Backend/`, see the root README). Swagger UI is at `http://localhost:8080/swagger-ui.html`.
-2. Create the warehouse structure the scenario refers to: `POST /warehouses`, `POST /racks/warehouse/{warehouseId}`, then `POST /shelves`. Every `shelf_id` in the scenario must exist. A shelf can hold only one device.
-3. Run the scenario. Devices are registered automatically on first start:
+2. Create the demo data from the repository root with `python3 scripts/seed_backend.py`, or create the warehouse structure the scenario refers to by hand: `POST /warehouses`, `POST /racks/warehouse/{warehouseId}`, then `POST /shelves`. Every `shelf_id` in the scenario must exist. A shelf can hold only one device.
+3. Run the scenario as a user of the company, locally for example `admin`. Devices are registered automatically on first start:
 
 ```bash
+export SW_USERNAME=admin SW_PASSWORD=admin
 python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml
 ```
 
 4. Check the result in Swagger: `GET /devices`, then `GET /image-events/device/{deviceId}`.
 
-### Backend behind Keycloak (cloud)
+### Sign-in
 
 Every backend endpoint except `/auth/*` needs a user's access token. `BackendClient` sends `Authorization: Bearer` when the environment has `SW_USERNAME` + `SW_PASSWORD` (it calls `POST /auth/login` and signs in again on `401`) or a ready `SW_ACCESS_TOKEN`. Both `emulate` and `run` read them; see [USER_GUIDE.md §4.6](USER_GUIDE.md#46-against-the-cloud-aws-or-any-backend-behind-keycloak).
 
@@ -166,7 +167,7 @@ Content-Type: application/json
 ```
 
 - Response `201` with the new `ImageEvent` id as the body.
-- `imagePath` is where the image is stored on the sending machine: the scenario file for the emulator, `[camera] capture_dir` on the Pi. **The backend has no image upload yet**, so the image bytes do not reach the server. Recognition can only read the image if it runs where that path exists (e.g. backend, ML and emulator on the demo laptop).
+- `imagePath` is where the image is stored on the sending machine: the scenario file for the emulator, `[camera] capture_dir` on the Pi. This protocol only records an event: the image bytes do not reach the server, and no recognition is started. Use `device-images` (below) to count the goods and update the stock.
 - `capturedAt` is a `LocalDateTime`, sent without a zone in `timestamp_zone` (`local` by default, the same clock the backend uses for `receivedAt`).
 
 **Heartbeat:** `PATCH /devices/{id}/heartbeat` every `heartbeat_interval_s` (204).

@@ -54,7 +54,8 @@ After changing a controller or DTO: start the backend, then run `npm run export 
 
 ## Known gaps in the API (tracked for the backend)
 
-- No `/api/v1` prefix yet (required by [API_GUIDELINES.md](../API_GUIDELINES.md)).
+- Controllers have no `/api/v1` prefix (required by [API_GUIDELINES.md](../API_GUIDELINES.md)); the proxy adds it on the server.
+- A manual correction consists of two requests, `PUT /shelf-stock/{id}` and `POST /stock-movements`: changing the balance does not write a movement by itself.
 - A photo whose background processing fails is not marked `FAILED`: the image event stays `PROCESSING` (or `RECEIVED` if Kafka is unreachable) and the reason is only in the backend log.
 - `ErrorResponse` has `status` and `message` only. The guideline format (`error` code, `path`, `details`) is not implemented, and validation errors use Spring's default body.
 - `POST`/`PUT /devices` for a shelf that already has a camera returns **500** instead of 409 (`ShelfAlreadyHasDeviceException` has no handler).

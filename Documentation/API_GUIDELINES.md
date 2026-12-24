@@ -2,6 +2,15 @@
 
 These rules apply to every endpoint exposed by `Backend/`. They define both the wire format and how each endpoint must be documented so the OpenAPI spec is always accurate and the frontend can be built against it without reading Java source.
 
+The rules describe the target. Where the backend differs today:
+
+| Rule | State in December 2026 |
+|---|---|
+| Prefix `/api/v1` | Controllers are mapped at the root; the prefix is added by the proxy on the server and by Vite in development |
+| Pagination | Lists are returned whole as JSON arrays |
+| Error format with `error`, `path`, `details` | Business errors have `status` and `message`; validation errors use the default body of Spring |
+| Everything else | Followed |
+
 ## Resource design
 
 - Base path: `/api/v1/...` — the version prefix is mandatory from the first release; bump to `/api/v2` only on a breaking change, and support both during a deprecation window.
@@ -35,7 +44,7 @@ These rules apply to every endpoint exposed by `Backend/`. They define both the 
 
 ## Error format
 
-Every non-2xx response uses this shape (already defined in [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md#11-error-handling)):
+Every non-2xx response should use this shape:
 
 ```json
 {
@@ -48,25 +57,26 @@ Every non-2xx response uses this shape (already defined in [PROJECT_DOCUMENTATIO
 }
 ```
 
-- `error` is a stable machine-readable code (`VALIDATION_ERROR`, `NOT_FOUND`, `CONFLICT`, `UNAUTHORIZED`, `FORBIDDEN`, `RECOGNITION_LOW_CONFIDENCE`, …) — frontend code may switch on it. `message` is human-readable and may change wording; do not parse it.
-- Produced in one place: `common/exception/GlobalExceptionHandler` (see [CODE_STYLE_BACKEND.md](CODE_STYLE_BACKEND.md)). Do not build this shape by hand in a controller.
+- `error` is a stable machine-readable code (`VALIDATION_ERROR`, `NOT_FOUND`, `CONFLICT`, `UNAUTHORIZED`, `FORBIDDEN`, …) — frontend code may switch on it. `message` is human-readable and may change wording; do not parse it.
+- Produced in one place: `exception/GlobalExceptionHandler` (see [CODE_STYLE_BACKEND.md](CODE_STYLE_BACKEND.md)). Do not build this shape by hand in a controller.
 
 ## Authentication
 
-- Endpoints (other than `/api/v1/auth/login` and device-ingestion endpoints) require a `Bearer <token>` `Authorization` header.
-- Document per-endpoint role requirements (`WORKER`, `MANAGER`, `DEVICE`) with `@PreAuthorize`/`@SecurityRequirement` so they show up in Swagger UI.
+- Every endpoint except `/auth/login`, `/auth/register`, `/auth/logout` and the API description requires a Keycloak access token: in the `Authorization: Bearer <token>` header or, for the web UI, in the cookie `SW_SESSION`. Devices sign in as a user of their company.
+- Roles are `WORKER`, `MANAGER` and `ADMIN`. The rules by path are in one place, `SecurityConfig` ([KEYCLOAK.md](KEYCLOAK.md)).
+- Data of another company is answered with `404`, not `403`.
 
 ## OpenAPI documentation standard
 
 The spec is generated from code via **springdoc-openapi**, not written by hand. Every controller must be annotated so `GET /swagger-ui.html` and `GET /v3/api-docs` are always in sync with the implementation.
 
-### Dependency (add when the first controller is implemented)
+### Dependency
 
 ```xml
 <dependency>
     <groupId>org.springdoc</groupId>
     <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-    <version>2.6.0</version>
+    <version>3.1.1</version>
 </dependency>
 ```
 

@@ -2,41 +2,62 @@
 
 ## Symptom
 
-`ImageEvent` rows accumulate in `RECEIVED`/`PROCESSING` status without reaching `PROCESSED`/`REVIEW`/`FAILED`, or a spike in `FAILED` events. Dashboard (Milestone 6, FR-17) shows a growing backlog of unprocessed events, or workers report stock not updating after removing/adding items.
+Photographs are accepted (`202`), but the stock does not change. Image events stay in `RECEIVED` or `PROCESSING` and do not reach `PROCESSED`.
 
 ## Impact
 
-New stock changes from shelf cameras stop appearing (or are delayed). Manual inventory adjustments and reads still work — this does not corrupt existing stock data (by design, see [RFC-0001](../../Documentation/rfcs/0001-image-ingestion-and-recognition-pipeline.md) and NFR-02 in [PROJECT_DOCUMENTATION.md](../../Documentation/PROJECT_DOCUMENTATION.md)).
+Changes on camera shelves do not appear. Stock that is already confirmed is not damaged: the balance, the movement and the status are saved in one transaction. Reading and manual stock changes still work.
 
 ## Diagnosis
 
-1. Check backend logs for the recognition worker: look for repeated errors calling the ML service (`log.error` in the recognition module — see [CODE_STYLE_BACKEND.md](../../Documentation/CODE_STYLE_BACKEND.md) for logging conventions).
-2. Query stuck events:
+The container names below are those of the local stack. On the server use `sudo docker compose -f /opt/smart-warehouse/repo/deploy/docker-compose.prod.yml` in a Session Manager shell, or the CloudWatch log group `/smart-warehouse/prod`.
+
+1. See which status the events have. Through the API (`GET /image-events/status/RECEIVED`, `GET /image-events/status/PROCESSING`) or in the database:
    ```sql
-   select id, shelf_id, device_id, processing_status, received_at
-   from image_event
+   select id, company_alias, shelf_id, device_id, processing_status, received_at
+   from image_events
    where processing_status in ('RECEIVED', 'PROCESSING')
      and received_at < now() - interval '10 minutes'
    order by received_at;
    ```
-3. Check whether the ML service is reachable and healthy (its own health endpoint / process status).
-4. Check whether it's isolated to one shelf/device (device sending malformed images) vs. all shelves (ML service or backend worker itself is down).
+2. Check the containers and the backend log:
+   ```bash
+   docker compose ps
+   docker compose logs --tail 200 backend
+   ```
+3. Compare the status and the message:
+
+| Status | Message in the log | Cause |
+|---|---|---|
+| `RECEIVED` | `Failed to send image event` | Kafka was unreachable when the photograph arrived |
+| `RECEIVED` | no message about this event | The consumer is not running or is still busy with earlier photographs |
+| `PROCESSING` | `Vision service request failed` | Vision is stopped, still loading the model or out of memory |
+| `PROCESSING` | `Device is inactive` | The device was deactivated |
+| `PROCESSING` | `Camera processing requires exactly one stock record on the shelf` | The shelf has no stock record or several |
+| `PROCESSING` | `An image with the same or a later capture time was already processed` | Late or repeated photograph; nothing to fix |
+
+4. Check how far the consumer is behind:
+   ```bash
+   docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+     --bootstrap-server kafka:29092 --describe --group smart-warehouse-backend
+   ```
+   On the server the address is `kafka:9092`. A growing `LAG` means that photographs arrive faster than Vision counts them.
 
 ## Mitigation
 
-1. **ML service down/unreachable:** restart it; the backend's retry-with-backoff (see RFC-0001) will pick up `RECEIVED` events automatically once it's back — no manual replay needed unless events have exceeded the max retry count.
-2. **Events exceeded max retries (status `FAILED`):** after fixing the root cause, requeue them:
-   ```sql
-   update image_event set processing_status = 'RECEIVED' where processing_status = 'FAILED' and id in (...);
-   ```
-3. **Single device sending bad data:** disable that device (`Device.status`) so it stops adding to the backlog while investigating, without affecting other shelves.
-4. If stock accuracy is urgently needed for a demo before this is fixed: fall back to manual inventory adjustment (FR-08 / the manual correction endpoint) for the affected shelves.
+1. **Kafka is down:** `docker compose up -d kafka`, wait until it is healthy. Events that stayed in `RECEIVED` were never sent, so take a new photograph of the shelf.
+2. **Vision is down:** `docker compose restart vision`, wait until it is healthy, take a new photograph.
+3. **Wrong shelf setup:** activate the device or leave exactly one stock record on the shelf, then take a new photograph.
+4. **Stock is needed at once:** correct it by hand (`PUT /shelf-stock/{id}` and `POST /stock-movements`).
+
+There is no automatic replay. A new photograph is enough, because the count sets the balance and does not depend on the photographs that were lost. Old events can stay in the database: they do not affect later ones.
 
 ## Escalation
 
-Two-person team — escalate by pinging the other developer directly with: which shelves/devices are affected, the query results from step 2, and any error text from step 1.
+Two-person team: message the other developer with the affected shelves, the result of step 1 and the text from the log.
 
 ## Related
 
+- [ADR-0014: Process shelf photographs in the background through Apache Kafka](../../Documentation/adr/0014-background-processing-with-kafka.md)
 - [RFC-0001: Image ingestion and recognition pipeline](../../Documentation/rfcs/0001-image-ingestion-and-recognition-pipeline.md)
-- NFR-02 (Reliability) in [PROJECT_DOCUMENTATION.md](../../Documentation/PROJECT_DOCUMENTATION.md)
+- NFR03 (integrity) in [REQUIREMENTS.md](../../Documentation/REQUIREMENTS.md#non-functional-requirements)

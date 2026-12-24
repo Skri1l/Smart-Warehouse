@@ -1,6 +1,6 @@
 # 0001. Image ingestion and recognition pipeline
 
-Status: Draft
+Status: Implemented, with changes (see [Outcome](#outcome))
 Author(s): Ivan Samal, Uladzislau Mikhayevich
 Date: 2026-09-28
 Related: Milestones 4-5, FR-05, FR-06, FR-07, FR-08, NFR-02
@@ -66,4 +66,17 @@ Response: `{ "detections": [{ "productSku": ..., "quantityDelta": ..., "confiden
 
 ## Outcome
 
-_(to be filled in once Milestone 4-5 implementation lands)_
+Implemented in December 2026. Decisions: [ADR-0014](../adr/0014-background-processing-with-kafka.md), [ADR-0017](../adr/0017-open-vocabulary-counting.md). The final contract is in the [OpenAPI description](../api/openapi.yaml).
+
+| Topic | Proposed | Implemented |
+|---|---|---|
+| Upload | `POST /api/v1/device-events/images` with `shelfId`, `deviceId`, `capturedAt` | `POST /devices/{deviceId}/images?capturedAt=…`, part `file`; the shelf is taken from the registered device |
+| Answer | `202` with the event id | The same |
+| Device identity | `X-Device-Key` header | The device signs in as a user of its company. The key identifies it at registration and is not checked on upload |
+| Repeated upload | `clientEventId` | A photograph that is not newer than the last processed one of the shelf is rejected during processing |
+| Queue | Worker that reads `RECEIVED` events | Kafka topic `image-events`, key = shelf id, 3 partitions |
+| Request to the recognition service | JSON with an image URL | `POST /recognize` with the image file |
+| Answer of the recognition service | Detections with SKU, change and confidence | `{"count": N}`; the product is taken from the stock record of the shelf |
+| Statuses | `RECEIVED`, `PROCESSING`, `PROCESSED`, `FAILED`, `REVIEW` | `RECEIVED`, `PROCESSING`, `PROCESSED`; `FAILED` can only be set through the API; there is no `REVIEW` |
+| Uncertain result | Waits for review, stock is unchanged | Every count is applied; a wrong one is corrected by hand. Review was removed from the scope |
+| Failure of recognition | `FAILED` after retries with backoff | The framework repeats the message; after that the event stays in `PROCESSING` and the reason is in the log |

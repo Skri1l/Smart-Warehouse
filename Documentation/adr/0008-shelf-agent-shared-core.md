@@ -1,6 +1,6 @@
 # 0008. One Python shelf agent for the Raspberry Pi and the PC emulator
 
-Status: Proposed
+Status: Accepted
 Date: 2026-10-07
 
 ## Context

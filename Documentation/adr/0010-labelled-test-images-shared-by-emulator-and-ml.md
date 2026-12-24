@@ -1,6 +1,6 @@
 # 0010. One labelled test-image set, shared by the emulator and the ML tests
 
-Status: Proposed
+Status: Accepted
 Date: 2026-10-07
 
 ## Context

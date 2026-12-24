@@ -7,8 +7,8 @@
 # never written to disk or to git.
 #
 # PostgreSQL is NOT part of this file: the database is Amazon RDS (managed service).
-# Only the "web" container publishes ports (80/443); backend, keycloak, vision and planning
-# are reachable only on the internal Docker network.
+# Only the "web" container publishes ports (80/443); backend, keycloak, kafka, vision and
+# planning are reachable only on the internal Docker network.
 
 name: smart-warehouse
 
@@ -55,6 +55,7 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       VISION_BASE_URL: http://vision:8000
       VISION_IMAGE_DIRECTORY: /app/uploads/camera
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     volumes:
       - camera_images:/app/uploads
@@ -71,13 +72,15 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
     logging: *cloudwatch
     restart: unless-stopped
 
   keycloak:
     # Identity provider. Not published: only the backend talks to it (login proxy, registration,
     # JWKS), so the admin console is reachable only through an SSM port forward.
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.8.2
     command: ["start", "--import-realm"]
     environment:
       # Own database "keycloak" on the same RDS instance (deploy.sh creates it).
@@ -105,6 +108,34 @@ services:
       retries: 30
       start_period: 90s
     mem_limit: 1g
+    logging: *cloudwatch
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xms32m -Xmx64m' /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list"]
+      interval: 30s
+      timeout: 20s
+      retries: 10
+      start_period: 60s
+    mem_limit: 512m
     logging: *cloudwatch
     restart: unless-stopped
 
@@ -145,3 +176,4 @@ volumes:
   caddy_data:
   caddy_config:
   camera_images:
+  kafka_data:

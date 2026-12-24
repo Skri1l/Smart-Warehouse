@@ -114,7 +114,7 @@ To see the boxes: `python detect_yolo_tiled.py tests/data/images`
 - The detected count may differ from the actual number of products,
   especially for photos unlike the labelled set (other angles, lighting,
   tightly packed shelves).
-- Result confidence and requests for another photograph are not implemented yet.
-- The Backend automatically updates stock without checking recognition confidence.
+- The service returns the count only, without a confidence. The Backend applies
+  every count; a wrong one is corrected afterwards.
 - Stock updates require an active device and exactly one ShelfStock record
   on its assigned shelf.

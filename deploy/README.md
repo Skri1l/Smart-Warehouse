@@ -5,10 +5,10 @@ Production deployment of the server stack on AWS ([ADR-0011](../Documentation/ad
 | File | What it is |
 |---|---|
 | [`aws/smart-warehouse.yml`](aws/smart-warehouse.yml) | CloudFormation stack: VPC, security groups, EC2 + Elastic IP, RDS PostgreSQL, S3, ECR, Secrets Manager, CloudWatch, GitHub OIDC deploy role |
-| [`docker-compose.prod.yml`](docker-compose.prod.yml) | Containers on the instance: `web` (Caddy + UI), `backend`, `vision`. Database is RDS |
-| [`Caddyfile`](Caddyfile) | TLS, security headers, `/api/v1/*` → backend, SPA fallback |
+| [`docker-compose.prod.yml`](docker-compose.prod.yml) | Containers on the instance: `web` (Caddy + UI), `backend`, `keycloak`, `kafka`, `vision`, `planning`. Database is RDS |
+| [`Caddyfile`](Caddyfile) | TLS, security headers, `/api/v1/*` → backend, `/planning-api/*` → Planning, SPA fallback |
 | [`web/Dockerfile`](web/Dockerfile) | Builds the React UI and bakes it into the Caddy image |
-| [`scripts/deploy.sh`](scripts/deploy.sh) | Run on the instance by the CI workflow (via SSM): secrets → pull → up → health checks |
-| [`scripts/backup.sh`](scripts/backup.sh) | Nightly `pg_dump` + camera images to S3 (systemd timer) |
+| [`scripts/deploy.sh`](scripts/deploy.sh) | Run on the instance by the CI workflow (via SSM): secrets → Keycloak database and realm → pull → up → health checks |
+| [`scripts/backup.sh`](scripts/backup.sh) | Nightly `pg_dump` of both databases + camera images to S3 (systemd timer) |
 
 Local development still uses [`Backend/docker-compose.yml`](../Backend/docker-compose.yml).

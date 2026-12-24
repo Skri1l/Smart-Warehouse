@@ -16,6 +16,7 @@ from shelf_agent.config import (
     PROTOCOL_DEVICE_IMAGES,
     PROTOCOL_MULTIPART,
     BackendConfig,
+    Credentials,
     DeviceIdentity,
 )
 from shelf_agent.emulator.runner import Emulator
@@ -67,6 +68,16 @@ def test_registers_each_shelf_as_its_own_device(
 
     devices = {d.device_key: d.shelf_id for d in server.devices.values()}
     assert devices == {"key-a1": 11, "key-b1": 22}
+
+
+def test_mock_backend_accepts_a_sign_in(server: MockBackend) -> None:
+    client = BackendClient(
+        BackendConfig(base_url=server.base_url, timeout_s=2),
+        DeviceIdentity(None, 11, "key-a1"),
+        credentials=Credentials(username="admin", password="admin"),
+    )
+
+    assert client.list_devices() == []
 
 
 def test_reuses_existing_devices_instead_of_registering_twice(

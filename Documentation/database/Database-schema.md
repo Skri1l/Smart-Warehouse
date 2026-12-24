@@ -1,32 +1,43 @@
 # Database schema
 
-## General scheme
+PostgreSQL 17. The schema is created only by the Liquibase [changelog](../../Backend/src/main/resources/db.changelog-master.yaml) (56 change sets), which the backend applies at start. Hibernate works in validation mode: it compares the entities with the schema and never changes it.
 
-The diagram shows how the database organizes warehouse inventory, product
-recognition, stock movements, demand planning, and procurement.
+All columns, types and constraints: [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
 
-![img_1.png](img_1.png)
+## Working tables
 
-## Warehouses and remnants
+An arrow leads from a foreign key to the referenced table. Every table also has the mandatory column `company_alias`.
 
-A warehouse contains racks, and each rack contains shelves. Stock records track
-the quantity of each product on a shelf.
+![Entity-relationship diagram of the working tables](../diagrams/er.svg)
 
-![img_2.png](img_2.png)
+| Group | Tables | Purpose |
+|---|---|---|
+| Structure | `warehouses`, `racks`, `shelves`, `devices`, `products`, `users` | A warehouse contains racks, a rack contains shelves, a shelf has at most one camera |
+| Observations and stock | `image_events`, `recognition_results`, `shelf_stock`, `stock_movements` | A photograph gives one count; the balance is read directly, and the history explains it |
+| Planning | `demand_plans`, `replenishment_recommendations`, `purchase_orders` | Known demand, suggested purchases and internal orders |
 
-## Product recognition and movement
+## All columns
 
-Image events record photos received from shelf devices. Recognition results
-store the outcome of processing those images, while stock movements record
-changes in inventory.
+PK: primary key, FK: foreign key, UQ: unique constraint, `*`: part of a composite unique constraint.
 
-![img_3.png](img_3.png)
+![Entity-relationship diagram with all columns](../diagrams/er-full.svg)
 
-## Planning and Procurement
+## Rules enforced by the database
 
+| Rule | Constraint |
+|---|---|
+| One camera per shelf | unique `devices.shelf_id` |
+| One result per photograph | unique `recognition_results.image_event_id` |
+| One stock record for a product on a shelf | unique `shelf_stock (shelf_id, product_id)` |
+| One purchase order per recommendation | unique `purchase_orders.recommendation_id` |
+| A SKU is unique within a company | unique `products (company_alias, sku)` |
+| A warehouse is unique within a company | unique `warehouses (company_alias, name, address)` |
+| References always exist | 16 foreign keys between the working tables |
 
-Demand plans record expected product needs. Replenishment recommendations
-suggest quantities to order, and purchase orders record planned purchases.
+## Isolation of companies
 
-![img_4.png](img_4.png)
+Every working table has the column `company_alias`, and its entity field carries `@TenantId`. Hibernate fills the column on insert and adds the condition on the company to the queries it generates. Native SQL is not filtered, so such a query takes the company as a parameter. Decision and alternatives: [ADR-0016](../adr/0016-company-isolation-with-discriminator.md).
 
+## Table that is not used
+
+`demand_plan` is the first version of `demand_plans`. The program does not use it, and it has no `company_alias`. It has one foreign key to `products` and should be removed by a separate migration.
