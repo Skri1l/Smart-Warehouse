@@ -2,8 +2,8 @@ name: Deploy to AWS
 
 # Continuous deployment of the hosted stack (ADR-0013, Documentation/CLOUD_DEPLOYMENT.md).
 #
-#   test    -> the same Backend / Frontend / Vision CI workflows as on pull requests
-#   build   -> three Docker images, pushed to Amazon ECR tagged with the commit SHA
+#   test    -> the same Backend / Frontend / Vision / Planning CI workflows as on pull requests
+#   build   -> four Docker images, pushed to Amazon ECR tagged with the commit SHA
 #   deploy  -> AWS Systems Manager runs deploy/scripts/deploy.sh <sha> on the EC2 instance
 #   smoke   -> HTTPS checks against the public URL
 #
@@ -20,12 +20,14 @@ on:
       - "Backend/**"
       - "Vision/**"
       - "Frontend/**"
+      - "Planning/**"
       - "deploy/**"
       - ".github/workflows/deploy-aws.yml"
       # The test stage reuses these workflows.
       - ".github/workflows/backend-ci.yml"
       - ".github/workflows/frontend-ci.yml"
       - ".github/workflows/vision-ci.yml"
+      - ".github/workflows/planning-ci.yml"
   workflow_dispatch:
 
 permissions:
@@ -47,8 +49,11 @@ jobs:
     with:
       unit-only: true
 
+  planning-tests:
+    uses: ./.github/workflows/planning-ci.yml
+
   build:
-    needs: [backend-tests, frontend-tests, vision-tests]
+    needs: [backend-tests, frontend-tests, vision-tests, planning-tests]
     if: vars.AWS_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -70,6 +75,9 @@ jobs:
           - image: smart-warehouse-web
             context: .
             file: deploy/web/Dockerfile
+          - image: smart-warehouse-planning
+            context: Planning
+            file: Planning/Dockerfile
     steps:
       - uses: actions/checkout@v5
 
@@ -143,6 +151,7 @@ jobs:
             "cd /opt/smart-warehouse/repo",
             "git fetch --depth 1 origin \($sha)",
             "git checkout --force \($sha)",
+            "git sparse-checkout set deploy Backend/keycloak",
             "bash deploy/scripts/deploy.sh \($sha)"
           ]')"
           id="$(aws ssm send-command \
@@ -187,6 +196,7 @@ jobs:
           done
           curl -fsS -o /dev/null -w "web UI          %{http_code}\n" "$URL/"
           curl -fsS -o /dev/null -w "OpenAPI         %{http_code}\n" "$URL/api/v1/v3/api-docs"
+          curl -fsS -o /dev/null -w "planning        %{http_code}\n" "$URL/planning-api/v3/api-docs"
           # Protected endpoint without a token must be rejected (authentication is on).
           code="$(curl -s -o /dev/null -w "%{http_code}" "$URL/api/v1/products")"
           echo "no token        $code"
@@ -195,3 +205,8 @@ jobs:
           code="$(curl -s -o /dev/null -w "%{http_code}" "http://${URL#https://}/")"
           echo "http redirect   $code"
           test "$code" = 308
+          # Wrong credentials: 401 means the backend reached Keycloak (502/503 if it cannot).
+          code="$(curl -s -o /dev/null -w "%{http_code}" -H 'Content-Type: application/json' \
+            -d '{"username":"smoke-test-nobody","password":"wrong"}' "$URL/api/v1/auth/login")"
+          echo "login (wrong)   $code"
+          test "$code" = 401

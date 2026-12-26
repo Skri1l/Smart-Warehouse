@@ -11,19 +11,26 @@ flowchart LR
     MSW["MSW service worker<br/>(demo / dev mode only)"]
   end
   subgraph Server["Hosted server (ADR-0011)"]
-    Proxy["Reverse proxy<br/>one origin: / and /api"]
-    API["Backend<br/>Spring Boot REST /api/v1"]
+    Proxy["Reverse proxy<br/>one origin: /, /api/v1, /planning-api"]
+    API["Backend<br/>Spring Boot REST"]
+    Planning["Planning<br/>purchase planning"]
+    Keycloak["Keycloak<br/>users, roles, companies"]
+    Kafka["Kafka<br/>photographs to process"]
     DB[("PostgreSQL")]
-    Vision["Vision service<br/>YOLO recognition"]
+    Vision["Vision service<br/>YOLO-World"]
   end
   Shelf["Shelf camera<br/>(Device agent)"]
 
   SPA -- "fetch /api/v1/... (JSON, session cookie)" --> Proxy
   SPA -. "demo mode: same requests answered in the browser" .-> MSW
   Proxy --> API
+  Proxy --> Planning
+  Planning --> API
+  API --> Keycloak
+  API <--> Kafka
   API --> DB
   API --> Vision
-  Shelf -- "POST images" --> API
+  Shelf -- "POST images" --> Proxy
 ```
 
 The UI talks to the backend only through its REST API on the same origin (no CORS, `HttpOnly` cookie). In demo mode (`VITE_API_MOCK=true`), [MSW](https://mswjs.io/) answers the same requests inside the browser. That is how the GitHub Pages demo and the e2e tests run without a backend.
@@ -86,7 +93,9 @@ flowchart LR
   D --> F[Navigation filtered by role:<br/>worker · manager + Purchasing · admin + Devices]
 ```
 
-### 2. Review an uncertain recognition (worker, typically on a phone)
+### 2. Review an uncertain recognition (demo mode only)
+
+The mocked backend shows this flow. The real backend applies every count: manual review was removed from the scope of the project.
 
 ```mermaid
 flowchart LR
@@ -100,7 +109,9 @@ flowchart LR
   G & H --> I[Queue count decreases]
 ```
 
-### 3. Decide on a purchase recommendation (manager, typically on a desktop)
+### 3. Plan purchases and decide on a recommendation (manager, typically on a desktop)
+
+Purchasing → **Plan purchases** → order file (`.xlsx`) → Planning returns the recommendations, or a list of all invalid rows.
 
 ```mermaid
 flowchart LR
@@ -128,7 +139,7 @@ Devices → **Register camera** → device key (validated against the shelf agen
 | Styling                | **CSS Modules + CSS custom properties**                      | Scoped class names without a runtime; tokens shared by every component and exported to Figma; mobile-first media queries                                                     |
 | Charts                 | **Chart.js + react-chartjs-2**                               | Responsive canvas charts, MIT, small API                                                                                                                                     |
 | Server state           | Own `useResource` / `useMutation` hooks                      | A handful of endpoints with polling; a library like TanStack Query would be more to learn than the code it replaces                                                          |
-| API mocking            | **MSW 2**                                                    | The same handlers serve the browser (demo), Vitest and Playwright, so the UI is built and tested before the backend is ready                                                 |
+| API mocking            | **MSW 2**                                                    | The same handlers serve the browser (demo), Vitest and Playwright, so the UI is built and tested without a backend                                                           |
 | Unit / component tests | **Vitest + React Testing Library**                           | Same config as Vite; tests use the UI the way a user does (roles, labels)                                                                                                    |
 | E2E tests              | **Playwright**                                               | Real Chromium, device emulation (viewport, touch), auto-waiting; runs headless in CI                                                                                         |
 | Quality                | ESLint (react, hooks, jsx-a11y) + Prettier + license-checker | Accessibility lint rules and permissive-licence gate in CI                                                                                                                   |
@@ -138,10 +149,10 @@ Devices → **Register camera** → device key (validated against the shelf agen
 | Kind                        | Files                                                                                                                                                                            | Covers                                                                                                                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit: logic                 | `src/core/*.test.js`, `src/api/http.test.js`                                                                                                                                     | Validation rules, stock rules, HTTP error mapping                                                                                      |
-| Component                   | `src/components/DataTable.test.jsx`, `src/components/ErrorBoundary.test.jsx`                                                                                                     | Table ↔ card layout, paging; crash fallback, retry, reset                                                                             |
+| Component                   | `src/components/DataTable.test.jsx`, `src/components/ErrorBoundary.test.jsx`, `src/hooks/useAuth.test.jsx`                                                                       | Table ↔ card layout, paging; crash fallback, retry, reset; late session check after sign-in                                           |
 | Page (component + mock API) | `src/features/auth/LoginPage.test.jsx`, `src/features/devices/DevicesPage.test.jsx`, `src/features/recognition/ReviewPage.test.jsx`, `src/features/shelves/ShelvesPage.test.jsx` | Form validation, server errors, role-based navigation, confirming a recognition                                                        |
 | E2E (Playwright)            | `e2e/review-on-phone.spec.js`, `e2e/recommendation-on-desktop.spec.js`                                                                                                           | Full user flows 1–3 in a real browser on phone and desktop sizes                                                                       |
-| E2E: adaptive               | `e2e/adaptive.spec.js`                                                                                                                                                           | Every screen × 6 viewport/orientation/zoom variants: no sideways scroll, nav visible, 44px touch targets, no overlap, WCAG AA contrast |
+| E2E: adaptive               | `e2e/adaptive.spec.js`                                                                                                                                                           | Every screen × 7 viewport/orientation/zoom variants: no sideways scroll, nav visible, 44px touch targets, no overlap, WCAG AA contrast |
 
 ```bash
 npm test            # Vitest

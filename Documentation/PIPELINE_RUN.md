@@ -3,14 +3,14 @@
 How to run the full chain on a laptop and see in Swagger what the backend actually stores:
 
 ```text
-emulator / webcam ──photo──▶ backend (Docker) ──▶ Vision (host) ──count──▶ backend ──▶ PostgreSQL (Docker)
+emulator / webcam ──photo──▶ backend ──▶ Kafka ──▶ backend ──▶ Vision (host) ──count──▶ backend ──▶ PostgreSQL
 ```
 
 [`scripts/pipeline.sh`](../scripts/pipeline.sh) does every step below. Tested on macOS (Apple M2) with Colima; it works the same with Docker Desktop and on Linux. On Windows, use the manual steps in [Device/USER_GUIDE.md](../Device/USER_GUIDE.md) section 4.
 
 ## Why Vision runs on the host
 
-The backend and PostgreSQL run in Docker. The Vision service runs directly on the PC from `Vision/.venv`, and the backend reaches it at `host.docker.internal:8000` (see [Backend/docker-compose.host-vision.yml](../Backend/docker-compose.host-vision.yml)). This avoids the 4-5 GB Vision image, which matters on a laptop with little free disk. The full `docker compose up` in `Backend/` still works when there is enough room.
+The backend, PostgreSQL, Keycloak and Kafka run in Docker. The Vision service runs directly on the PC from `Vision/.venv`, and the backend reaches it at `host.docker.internal:8000` (see [Backend/docker-compose.host-vision.yml](../Backend/docker-compose.host-vision.yml)). This avoids the 4-5 GB Vision image, which matters on a laptop with little free disk. The full `docker compose up` in `Backend/` still works when there is enough room.
 
 ## One-time setup
 
@@ -35,7 +35,7 @@ From the repository root:
 
 ```bash
 scripts/pipeline.sh start          # live webcam -> shelf 3
-scripts/pipeline.sh start demo     # the 25 labelled Coca-Cola photos -> shelf 2
+scripts/pipeline.sh start demo     # the labelled photos: cans -> shelf 2, toilet paper -> shelf 4
 ```
 
 `start` runs `up` (below), picks the camera and prints a summary before the emulator starts: the Swagger links, and which shelf the photos are registered on, with its warehouse, rack, device and current stock:
@@ -50,7 +50,7 @@ Smart Warehouse pipeline
 Shelves of scenarios/webcam (webcam 0):
   W1 -> shelf #3 A-3  (rack A, Main warehouse, Minsk)
       device   'webcam-w1' = device #2 on shelf 3, ACTIVE
-      stock    COCA-COLA: quantity 1
+      stock    TOILET-PAPER: quantity 1
       quantity  http://127.0.0.1:8080/shelf-stock/shelf/3
       history   http://127.0.0.1:8080/stock-movements/shelf/3
       photos    http://127.0.0.1:8080/image-events/device/2
@@ -58,7 +58,7 @@ Shelves of scenarios/webcam (webcam 0):
 
 On the very first start the device is not in the database yet. The summary then says `not registered yet, the emulator registers it`, and the emulator's first line confirms the registration (`W1  device key 'webcam-w1' -> device id 2, shelf 3`).
 
-Then press **Enter** to take a photo, `status` for the queue, `q` to quit. The services keep running after `q`. `scripts/pipeline.sh webcam` or `demo` starts the emulator again with the same summary, and `scripts/pipeline.sh down` stops everything.
+Then press **Enter** to take a photo, `status` for the queue, `q` to quit. Recognition runs in the background, so the emulator only confirms that the photo was accepted; `scripts/pipeline.sh status` shows the counts. The services keep running after `q`. `scripts/pipeline.sh webcam` or `demo` starts the emulator again with the same summary, and `scripts/pipeline.sh down` stops everything.
 
 ## Run step by step
 
@@ -66,21 +66,23 @@ Then press **Enter** to take a photo, `status` for the queue, `q` to quit. The s
 scripts/pipeline.sh up
 ```
 
-This starts Colima if Docker is not running and creates `Backend/.env` from `.env.example`. It then starts Vision on `127.0.0.1:8000` (log in `.pipeline/vision.log`), PostgreSQL, and the backend on `127.0.0.1:8080`. Finally it seeds the database with [scripts/seed_backend.py](../scripts/seed_backend.py):
+This starts Colima if Docker is not running and creates `Backend/.env` from `.env.example`. It then starts Vision on `127.0.0.1:8000` (log in `.pipeline/vision.log`), PostgreSQL, Keycloak on `127.0.0.1:8180`, Kafka, and the backend on `127.0.0.1:8080`. Finally it seeds the database with [scripts/seed_backend.py](../scripts/seed_backend.py):
 
 | Row | Value |
 |---|---|
 | Warehouse 1, rack 1 | `Main warehouse`, rack `A` |
-| Shelves 1, 2, 3 | 1 is kept for the physical device, 2 for `scenarios/demo`, 3 for `scenarios/webcam` |
-| Product 1 | `COCA-COLA` |
-| Shelf stock | one record on shelf 2 and one on shelf 3 (quantity 1, overwritten by the first photo) |
+| Shelves 1 to 4 | 1 is kept for the physical device, 2 and 4 for `scenarios/demo`, 3 for `scenarios/webcam` |
+| Products 1, 2 | `COCA-COLA`, `TOILET-PAPER` |
+| Shelf stock | one record on shelves 2, 3 and 4 (quantity 1, overwritten by the first photo) |
+
+The scripts and the emulator sign in as the local user `admin` (password `admin`) of the company `mcdonalds`. To use another user, set `SW_USERNAME` and `SW_PASSWORD`; the user needs a role in the Backend.
 
 Seeding is idempotent: run `scripts/pipeline.sh seed` again at any time and it creates only what is missing.
 
 Then, in a second terminal, send photos:
 
 ```bash
-scripts/pipeline.sh demo          # the 25 labelled Coca-Cola photos, Enter = next photo
+scripts/pipeline.sh demo          # the labelled photos (A2 cans, A4 toilet paper), Enter = next photo
 scripts/pipeline.sh webcam        # live webcam photographs shelf 3, Enter = take a photo
 scripts/pipeline.sh webcam 1      # the same with camera 1
 ```
@@ -88,10 +90,10 @@ scripts/pipeline.sh webcam 1      # the same with camera 1
 Each Enter prints a line like this:
 
 ```text
-  [A2] 1.jpg -> sent, imageEvent #1, recognised x16 | expected COCA-COLA x16
+  [A2] 1.jpg -> sent, imageEvent #1 | expected COCA-COLA x16
 ```
 
-`recognised` is what the backend stored from Vision. `expected` is the label from `labels.csv`, shown only to you.
+The backend answers `202` before the photo is counted. `expected` is the label from `labels.csv`, shown only to you. Compare it with `scripts/pipeline.sh status`, which prints what the backend stored from Vision.
 
 Arguments after `demo` / `webcam` go to the emulator, e.g. `scripts/pipeline.sh demo --auto --interval 10` sends a photo every 10 s without Enter.
 
@@ -105,7 +107,7 @@ If every photo counts 0, open the latest photo in `Device/scenarios/webcam/.capt
 
 On macOS there is no live preview window: OpenCV can open windows only from the main thread, so the emulator turns the preview off and keeps every photo in `.captures/`.
 
-The model counts what matches the prompt in `Vision/detect_yolo_tiled.py` (currently `soda can`). Other objects count as 0.
+The model counts what matches the prompt in `Vision/detect_yolo_tiled.py` (currently `soda can` and `toilet paper roll`). Other objects count as 0.
 
 ## See the data
 
@@ -119,13 +121,14 @@ Devices:
 Shelf stock:
   shelf 2: quantity 14 (stock #1)
   shelf 3: quantity 1 (stock #2)
+  shelf 4: quantity 1 (stock #3)
 Recognition results: 3 in total, last 5:
   id=1  imageEventId=1  detectedQuantity=16  quantityDelta=15  status=CONFIRMED
   id=2  imageEventId=2  detectedQuantity=15  quantityDelta=-1  status=CONFIRMED
   id=3  imageEventId=3  detectedQuantity=14  quantityDelta=-1  status=CONFIRMED
 ```
 
-The same data in Swagger UI, **http://127.0.0.1:8080/swagger-ui.html**, via **Try it out → Execute**:
+The same data in Swagger UI, **http://127.0.0.1:8080/swagger-ui.html**, after **Authorize** with the `accessToken` from `POST /auth/login` (`admin` / `admin`), via **Try it out → Execute**:
 
 | What | Endpoint |
 |---|---|
@@ -162,7 +165,8 @@ This runs the mock backend from `Device/` on port 8080 with Vision behind it (`m
 |---|---|
 | `port 8080 is taken` | A mock server or an old emulator setup is running; stop it (Ctrl-C) |
 | Emulator: `device ... is linked to shelf N ..., but configured for shelf M` | The database was seeded differently; `scripts/pipeline.sh reset`, then `up` |
-| `-> queued ... HTTP 502 ... Vision service request failed` | Vision is down: `curl 127.0.0.1:8000/docs`, check `.pipeline/vision.log`, then type `flush` in the emulator |
-| `-> REJECTED: ... same or a later capture time was already processed` | Expected when the same frames are re-sent after a restart; send new ones |
-| Every webcam photo counts 0 | Wrong camera (black frames) or no cans in view; see *Which webcam number* |
+| Photos are sent, but the stock does not change | Look at `processingStatus` in `GET /image-events` and at `scripts/pipeline.sh logs`. `Vision service request failed`: check `curl 127.0.0.1:8000/docs` and `.pipeline/vision.log`, then send a new photo. All causes: [runbook](../Backend/runbooks/image-recognition-pipeline-degraded.md) |
+| Log: `same or a later capture time was already processed` | Expected when the same frames are re-sent after a restart; send new ones |
+| `401` from a script or the emulator | The user in `SW_USERNAME` / `SW_PASSWORD` does not exist in Keycloak, or the password is wrong |
+| Every webcam photo counts 0 | Wrong camera (black frames) or no cans or toilet paper rolls in view; see *Which webcam number* |
 | An emulator started before the backend was restarted sends to the wrong device | Quit it with `q` and start it again: device ids are looked up only at start |

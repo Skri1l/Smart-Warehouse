@@ -9,6 +9,7 @@ import com.skr1l.backend.imageEvent.enums.ImageProcessingStatus;
 import com.skr1l.backend.imageEvent.repository.ImageEventRepository;
 import com.skr1l.backend.imageEvent.service.ImageEventServiceImpl;
 import com.skr1l.backend.shelf.Shelf;
+import com.skr1l.backend.vision.kafka.dto.ImageEventMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +17,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -33,6 +36,9 @@ public class ImageEventServiceTest {
 
   @Mock
   private DeviceRepository deviceRepository;
+
+  @Mock
+  private ApplicationEventPublisher eventPublisher;
 
   @InjectMocks
   private ImageEventServiceImpl service;
@@ -290,5 +296,40 @@ public class ImageEventServiceTest {
       40L, 20L, 30L, "/images/test.jpg",
       time, time.plusSeconds(1), ImageProcessingStatus.RECEIVED
     );
+  }
+
+  @Test
+  public void createCameraImageEventShouldSaveEventAndPublishMessage() {
+    //Arrange
+    when(deviceRepository.findById(20L))
+      .thenReturn(Optional.of(device));
+
+    when(repository.save(any(ImageEvent.class)))
+      .thenAnswer(invocation -> {
+        ImageEvent saved = invocation.getArgument(0);
+        saved.setId(40L);
+        ReflectionTestUtils.setField(saved, "companyAlias", "kfc");
+        return saved;
+      });
+
+    //Act
+    Long result = service.createCameraImageEvent(request);
+
+    //Assert
+    assertEquals(40L, result);
+    verify(eventPublisher).publishEvent(new ImageEventMessage(40L, 30L, "kfc"));
+  }
+
+  @Test
+  public void createCameraImageEventShouldNotPublishWhenDeviceDoesNotExist() {
+    //Arrange
+    when(deviceRepository.findById(20L))
+      .thenReturn(Optional.empty());
+
+    //Act
+    //Assert
+    assertThrows(DeviceIsNotFoundException.class,
+      () -> service.createCameraImageEvent(request));
+    verifyNoInteractions(eventPublisher);
   }
 }

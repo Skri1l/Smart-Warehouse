@@ -1,604 +1,312 @@
 # Smart Warehouse — Project Documentation
 
+Product specification of the system as it is implemented in `develop` in December 2026. Requirements with their verification, user stories, stakeholders and risks are in [REQUIREMENTS.md](REQUIREMENTS.md). The reasons for the technical decisions are in the [architecture decision records](adr/README.md).
+
 ## 1. Project overview
 
 **Project name:** Smart Warehouse: An Intelligent Resource Storage System  
-**Type:** diploma project / responsive web UI + hosted backend + computer vision + forecasting system  
+**Type:** diploma project: responsive web UI, hosted backend, computer vision and purchase planning  
 **Team size:** 2 developers  
 **Planned duration:** 12 weeks
 
-Smart Warehouse is an intelligent warehouse management system designed for shelves equipped with cameras and a controller board. Each shelf has a unique identifier. When goods are added to or removed from a shelf, the camera captures an image and sends it to the server. The server uses computer vision to identify the product and estimate the quantity change. The result is stored in a relational database, so the system maintains near-real-time stock information.
+Smart Warehouse keeps the stock of small and medium-sized warehouses up to date with shelf cameras. A shelf device photographs its shelf and sends the picture to the server. The server stores the picture, answers at once and counts the goods in the background. The count becomes the new balance of the shelf, and the difference is written to the history together with a reference to the photograph.
 
-The system also stores stock history, product shelf-life information and planned future demand. A forecasting and replenishment module determines whether the current stock is sufficient for an upcoming date. If not, it creates a replenishment recommendation and, in the extended version of the project, can automatically create an order through an external supplier integration.
+Planning combines known orders from an Excel file with regular sales predicted from the history, takes expiration dates into account and recommends purchases with an explanation. A manager approves, changes or rejects every recommendation.
 
-All server components are hosted by us, so a customer company only connects its smart shelves ([ADR-0011](adr/0011-hosted-server-deployment.md)). A responsive browser UI that works on phones, tablets and desktops (see [ADR-0012](adr/0012-browser-ui-javascript.md)) allows warehouse staff to see current stock, locate products, receive placement recommendations, inspect stock changes and review replenishment recommendations.
+All server components are hosted by us, so a customer company only connects its shelves and opens a browser ([ADR-0011](adr/0011-hosted-server-deployment.md), [ADR-0012](adr/0012-browser-ui-javascript.md)). Several companies share one installation, and each sees only its own data ([ADR-0016](adr/0016-company-isolation-with-discriminator.md)).
 
 ---
 
 ## 2. Project goals
 
-The main goal is to reduce manual warehouse inventory operations and improve stock accuracy by combining shelf cameras, computer vision, a centralized backend and demand forecasting.
+The goal is a system that reduces manual counting, links every camera-based stock change to a photograph and leaves the purchasing decision to a person.
 
-### Main objectives
+- count goods on shelf photographs automatically;
+- keep the current balance and a complete history of changes;
+- show on which shelves a product is stored;
+- predict regular demand and recommend purchases before a shortage;
+- take expiration dates into account when stock is planned;
+- give workers, managers and administrators a browser interface for phones, tablets and desktops;
+- isolate the data of different companies;
+- document the REST API for the web UI and the devices.
 
-- automatically detect product quantity changes on shelves;
-- maintain current stock information in the database;
-- keep a history of warehouse operations;
-- show where every product is located;
-- recommend where incoming goods should be placed;
-- forecast future product demand;
-- take product shelf life into account when calculating replenishment;
-- generate replenishment recommendations;
-- provide a responsive browser interface for warehouse workers and managers that works on phones, tablets and desktops;
-- expose documented REST APIs for frontend and device integration;
-- host the whole server side ourselves, so a customer only connects shelves and opens the web UI.
+Measurable indicators and their current state: [REQUIREMENTS.md](REQUIREMENTS.md#goals-and-indicators).
 
 ---
 
 ## 3. Scope
 
-### Included in the diploma MVP
+### Included
 
-1. Warehouse, shelf and product management.
-2. Unique identification of shelves.
-3. Receiving images from shelf cameras.
-4. Image processing pipeline.
-5. Recognition of a configured set of product types.
-6. Determining stock changes from image analysis.
-7. Storing current stock and stock history.
-8. Manual correction of recognition results.
-9. Product location search.
-10. Placement recommendations for incoming stock.
-11. Product shelf-life data.
-12. Planned-demand management.
-13. Demand/replenishment calculation.
-14. Replenishment recommendations.
-15. Role-based responsive web interface.
-16. REST API documentation using OpenAPI/Swagger.
-17. Hosted server deployment (customer connects shelves only).
+1. Management of warehouses, racks, shelves, products and devices.
+2. Registration of shelf cameras and reception of their photographs.
+3. Background processing of photographs through Apache Kafka.
+4. Counting of a configured set of products.
+5. Current stock and history of stock changes.
+6. Manual stock changes and corrections.
+7. Search for a product and the shelves on which it is stored.
+8. Known demand from an order file, forecast of regular sales, purchase recommendations.
+9. Decision of the manager on every recommendation and internal purchase orders.
+10. Sign-in, roles and several isolated companies.
+11. Responsive web UI.
+12. OpenAPI description of the REST API.
+13. Hosted deployment on AWS.
 
-### Optional / extended scope
+### Not included
 
-- real supplier API integration;
-- fully automatic purchasing without human confirmation;
-- multiple warehouses;
-- notifications by email/Telegram/Slack;
-- advanced anomaly detection;
-- support for many camera models;
-- production-grade ML training pipeline.
-
-Automatic supplier ordering should be treated as an extension unless a stable supplier API is available. For the diploma MVP, the system can create an internal purchase request or recommendation that a manager confirms.
+- orders and payments to real suppliers;
+- financial accounting and route optimisation;
+- recommendations where to place incoming goods (removed when the backlog was refined);
+- a review queue that holds back uncertain counts (removed when the backlog was refined);
+- several products on one shelf observed by a camera: one count cannot be divided between products, so such shelves are maintained manually;
+- face recognition and evaluation of employees;
+- training of new detection models;
+- notifications by e-mail or messenger.
 
 ---
 
 ## 4. Actors and roles
 
-### Warehouse worker
+![Context diagram](diagrams/context.svg)
 
-- sees shelf map and current stock;
-- searches for a product;
-- sees where the product is stored;
-- receives a recommendation for product placement;
-- can confirm or report an incorrect recognition result.
+| Actor | What they do | Role in the token |
+|---|---|---|
+| Warehouse worker | looks up products, shelves, stock and movements | `WORKER` |
+| Warehouse manager | the same, plus purchase planning and decisions on recommendations | `MANAGER` |
+| Administrator | the same, plus devices, users and roles of the company | `ADMIN` |
+| Shelf device | sends photographs and heartbeats; signs in as a user of its company | role of that user |
 
-### Warehouse manager / administrator
+Access is checked by the backend (`SecurityConfig`):
 
-- manages products, shelves and users;
-- sees warehouse stock and history;
-- configures minimum stock and shelf-life parameters;
-- creates planned demand;
-- reviews replenishment recommendations;
-- confirms purchase requests;
-- reviews system events and recognition errors.
+| Operations | WORKER | MANAGER | ADMIN |
+|---|---|---|---|
+| Sign-in, registration, API description | public | public | public |
+| Warehouses, products, stock, movements, photographs, recommendations | yes | yes | yes |
+| `/planning/**`: planning data and import of recommendations | no | yes | yes |
+| `/company/**`, `/users/**`: members, roles, users | no | no | yes |
 
-### Shelf device
-
-- identifies itself by shelf/device ID;
-- detects a shelf event or captures an image on request;
-- sends an image and metadata to the backend.
+A person registers in an existing company and gets no role. Until the administrator of the company assigns one, every request is answered with `403`.
 
 The physical demo shelf (dimensions, camera, lighting, wiring) is specified in [hardware/SHELF_DEVICE.md](hardware/SHELF_DEVICE.md).
-
-### ML service
-
-- receives an image;
-- identifies the product class(es);
-- estimates quantity or quantity change;
-- returns result and confidence score.
 
 ---
 
 ## 5. Functional requirements
 
-### FR-01 Authentication and authorization
+The numbers FR-01 to FR-18 are used in other documents, so they are kept. The related user stories are in [REQUIREMENTS.md](REQUIREMENTS.md#user-stories).
 
-The system shall support authenticated users and role-based access control.
-
-### FR-02 Warehouse management
-
-The administrator shall be able to create and edit warehouses, zones, racks and shelves.
-
-### FR-03 Product management
-
-The administrator shall be able to create products with SKU, name, category, unit, shelf life and optional recognition metadata.
-
-### FR-04 Shelf-device registration
-
-Every camera/controller device shall be linked to one shelf and have a unique identifier.
-
-### FR-05 Image upload
-
-A shelf device shall be able to upload an image together with shelf ID, device ID and capture timestamp.
-
-### FR-06 Recognition
-
-The backend shall pass the uploaded image to the ML service and receive detected product data, quantity/quantity delta and confidence.
-
-### FR-07 Stock update
-
-After a successful recognition result, the backend shall update the current stock balance and create a stock movement record.
-
-### FR-08 Recognition validation
-
-Low-confidence or invalid recognition results shall be marked for manual review instead of silently changing stock.
-
-### FR-09 Stock history
-
-The system shall preserve a history of stock changes including time, product, shelf, change amount and source.
-
-### FR-10 Product location
-
-A user shall be able to find all shelves containing a selected product.
-
-### FR-11 Placement recommendation
-
-For incoming goods, the system shall recommend an appropriate shelf based on configured capacity and current placement.
-
-### FR-12 Planned demand
-
-Managers shall be able to define future demand for a product for a given date and quantity.
-
-### FR-13 Shelf-life awareness
-
-The replenishment calculation shall take product shelf life into account so the system does not order stock too early when it would expire before use.
-
-### FR-14 Demand forecast / replenishment
-
-The system shall estimate future required quantity using stock history and/or configured future demand and compare it with available usable stock.
-
-### FR-15 Purchase recommendation
-
-When projected stock is insufficient, the system shall create a recommendation containing product, required quantity, required-by date and explanation.
-
-### FR-16 Purchase confirmation
-
-A manager shall be able to confirm, reject or modify a purchase recommendation.
-
-### FR-17 Dashboard
-
-The web UI shall show current stock, low-stock products, recent movements, recognition errors and purchase recommendations.
-
-### FR-18 API documentation
-
-The REST API shall be documented with OpenAPI/Swagger.
+| ID | Requirement | State |
+|---|---|---|
+| FR-01 | Authenticated users and role-based access | Implemented: Keycloak, three roles |
+| FR-02 | Management of warehouses, racks and shelves | Implemented |
+| FR-03 | Management of products: SKU, name, description, shelf life | Implemented |
+| FR-04 | One camera per shelf with a unique device key | Implemented |
+| FR-05 | Upload of a photograph with its capture time | Implemented: `POST /devices/{deviceId}/images` answers `202` |
+| FR-06 | Recognition | Implemented: Vision returns the number of items; the product is known from the stock record of the shelf |
+| FR-07 | Update of the balance and a movement for every change | Implemented. For a photograph both are saved in one transaction. A manual correction consists of two requests: the balance (`PUT /shelf-stock/{id}`) and the movement (`POST /stock-movements`) |
+| FR-08 | Manual review of uncertain results before the stock changes | Removed from the scope. Every count is applied; a wrong one is corrected afterwards |
+| FR-09 | History: time, product, shelf, change, type, source, photograph | Implemented |
+| FR-10 | All shelves that hold a product | Implemented |
+| FR-11 | Recommendation where to place incoming goods | Removed from the scope |
+| FR-12 | Known future demand by date and quantity | Implemented: order file (`.xlsx`) and `/demand-plans` |
+| FR-13 | Expiration dates in planning | Implemented: expired batches are removed, the batch that expires first is used first |
+| FR-14 | Forecast of regular sales and comparison with usable stock | Implemented |
+| FR-15 | Purchase recommendation with quantity, dates and reason | Implemented |
+| FR-16 | Manager approves, rejects or modifies a recommendation | Implemented |
+| FR-17 | Dashboard: key figures, low stock, movements, recommendations | Implemented |
+| FR-18 | OpenAPI description | Implemented: 122 operations |
 
 ---
 
 ## 6. Non-functional requirements
 
-### NFR-01 Performance
+The current list, NFR01 to NFR14, with the way of verification and the state is in [REQUIREMENTS.md](REQUIREMENTS.md#non-functional-requirements). Older documents use the identifiers of the first version of this specification:
 
-Normal API operations should respond within approximately 2 seconds under diploma/demo load. Image recognition may take longer and should be processed asynchronously if necessary.
-
-### NFR-02 Reliability
-
-An image-processing failure shall not corrupt current stock. Failed events must be logged and retryable.
-
-### NFR-03 Security
-
-- authenticated access for business endpoints;
-- role-based authorization;
-- password hashing;
-- validation of device requests;
-- input validation;
-- secrets stored outside source control.
-
-### NFR-04 Auditability
-
-Every automatic stock change shall be traceable to an event/image/recognition result.
-
-### NFR-05 Scalability
-
-The architecture should allow adding more shelves and devices without changing the business model.
-
-### NFR-06 Maintainability
-
-Backend, frontend and ML responsibilities should be clearly separated and API contracts documented.
-
-### NFR-07 Responsive (adaptive) web UI
-
-The UI shall run in current desktop and mobile browsers (Chrome, Edge, Firefox, Safari) without installation and shall be fully usable at any viewport width from 360 px (phone) to wide desktop monitors, with touch-friendly controls (see [ADR-0012](adr/0012-browser-ui-javascript.md) and the responsive rules in [CODE_STYLE_FRONTEND.md](CODE_STYLE_FRONTEND.md)).
-
-### NFR-08 Hosted operation
-
-All server-side components (backend, ML, planning, database, web UI) are hosted and operated by the project team behind a single HTTPS entry point. A customer company needs no server and no installed software: shelves need only outbound HTTPS to the company URL (see [ADR-0011](adr/0011-hosted-server-deployment.md)).
+| Old identifier | Topic | Current requirements |
+|---|---|---|
+| NFR-01 | Performance | NFR01, NFR02 |
+| NFR-02 | Reliability | NFR03 |
+| NFR-03 | Security | NFR04, NFR05, NFR06 |
+| NFR-04 | Auditability | NFR09 |
+| NFR-05 | Scalability | partitions of the topic by shelf, NFR06 |
+| NFR-06 | Maintainability | NFR12, NFR13 |
+| NFR-07 | Responsive web UI | NFR10 |
+| NFR-08 | Hosted operation | NFR04, NFR07, NFR08 |
 
 ---
 
-## 7. Proposed architecture
+## 7. Architecture
 
-```text
-Shelf Camera + Controller
-          |
-          | image + shelf/device metadata
-          v
-      Backend API
-          |
-          +--------------------+
-          |                    |
-          v                    v
-    ML / CV Service        Relational DB
-          |                    |
-          | result             | products, shelves,
-          +-------> Backend <--+ stock, history,
-                     |          plans, recommendations
-                     |
-          +----------+-----------+
-          |                      |
-          v                      v
-       Frontend          Scheduler / Forecasting
-                                |
-                                v
-                      Replenishment Recommendation
-                                |
-                                v
-                       Purchase confirmation
-```
+![Components](diagrams/components.svg)
 
-### Recommended backend split
+| Component | Responsibility | Technologies |
+|---|---|---|
+| Backend | Owns the business data; the only component that changes stock | Java 21, Spring Boot 4.1, Spring Data JPA, Spring Security, Liquibase |
+| Planning | Calculates purchases; has no database | Java 21, Spring Boot, Apache POI |
+| Vision | Receives a photograph and returns a count | Python, FastAPI, Ultralytics YOLO-World, OpenCV |
+| Kafka | Topic `image-events`, 3 partitions, key = shelf id | Apache Kafka 3.9 |
+| Keycloak | Users, roles, companies (organizations), tokens | Keycloak 26 |
+| Database | Working data of all companies | PostgreSQL 17 |
+| Web UI | Browser interface | React 18, Vite |
+| Shelf device | Photographs a shelf; the same code runs as an emulator | Python, Raspberry Pi 5 |
 
-- Authentication / Users
-- Warehouse structure
-- Products
-- Inventory
-- Image events
-- Recognition results
-- Stock movements
-- Demand plans
-- Forecasting / replenishment
-- Purchase recommendations
-- Notifications / audit
+The backend is organised by business area (`product`, `shelf`, `shelfStock`, `imageEvent`, `purchaseOrder` and others). An area contains a controller, a service interface with its implementation, a repository, an entity and data transfer objects.
 
-### Recommended technology stack
+Deployment: [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md).
 
-**Backend:** Java, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, Flyway/Liquibase, OpenAPI/Swagger.  
-**Frontend:** JavaScript, React + Vite single-page app, responsive (mobile-first) layout.  
-**Shelf device:** Python shelf agent on Raspberry Pi 5 (`picamera2`, `gpiozero`). The same code runs on a PC as a multi-shelf emulator ([ADR-0008](adr/0008-shelf-agent-shared-core.md), [Device/README.md](../Device/README.md)).  
-**ML:** Python service with REST API; OpenCV + selected detection/counting model.  
-**Infrastructure:** Docker / Docker Compose locally and on a hosted Linux server; Caddy reverse proxy with automatic TLS serving the UI and `/api` on one origin.  
-**Testing:** JUnit, Mockito, integration tests with PostgreSQL/Testcontainers; frontend tests where appropriate.
+![Deployment](diagrams/deployment.svg)
 
 ---
 
-## 8. Main domain model
+## 8. Domain model
 
-### User
+![Entity-relationship diagram](diagrams/er.svg)
 
-- id
-- email / username
-- passwordHash
-- role
-- status
+The schema has 13 working tables in three groups. All columns, types and keys: [database/DATA_DICTIONARY.md](database/DATA_DICTIONARY.md).
 
-### Warehouse
+| Group | Tables |
+|---|---|
+| Structure | `warehouses`, `racks`, `shelves`, `devices`, `products`, `users` |
+| Observations and stock | `image_events`, `recognition_results`, `shelf_stock`, `stock_movements` |
+| Planning | `demand_plans`, `replenishment_recommendations`, `purchase_orders` |
 
-- id
-- name
-- description
+Values of the main statuses:
 
-### Rack
-
-- id
-- warehouseId
-- label
-
-### Shelf
-
-- id
-- rackId
-- label
-- capacity
-- status
-
-### Device
-
-- id
-- shelfId
-- deviceKey
-- status
-- lastSeenAt
-
-### Product
-
-- id
-- sku
-- name
-- category
-- unit
-- shelfLifeDays
-- minimumStock
-
-### ShelfStock
-
-- id
-- shelfId
-- productId
-- quantity
-- updatedAt
-
-### ImageEvent
-
-- id
-- shelfId
-- deviceId
-- imagePath
-- capturedAt
-- receivedAt
-- processingStatus
-
-### RecognitionResult
-
-- id
-- imageEventId
-- productId
-- detectedQuantity / quantityDelta
-- confidence
-- status
-
-### StockMovement
-
-- id
-- productId
-- shelfId
-- quantityDelta
-- type
-- source
-- createdAt
-
-### DemandPlan
-
-- id
-- productId
-- requiredDate
-- requiredQuantity
-
-### ReplenishmentRecommendation
-
-- id
-- productId
-- recommendedQuantity
-- requiredBy
-- reason
-- status
-- createdAt
-
-### PurchaseOrder / PurchaseRequest
-
-- id
-- recommendationId
-- productId
-- quantity
-- status
-- createdAt
+| Field | Values |
+|---|---|
+| Photograph (`processing_status`) | `RECEIVED`, `PROCESSING`, `PROCESSED`, `FAILED` |
+| Movement type | `RECEIPT`, `REMOVAL`, `TRANSFER_IN`, `TRANSFER_OUT`, `WRITE_OFF`, `ADJUSTMENT` |
+| Movement source | `CAMERA`, `MANUAL`, `SYSTEM` |
+| Recommendation | `NEW`, `APPROVED`, `REJECTED`, `ORDERED`, `COMPLETED` |
+| Purchase order | `CREATED`, `ORDERED`, `RECEIVED`, `CANCELLED` |
 
 ---
 
 ## 9. Key business flows
 
-### Flow A — product removed from shelf
+### Flow A — processing a shelf photograph
 
-1. A shelf event occurs.
-2. The camera captures an image.
-3. The controller sends the image with shelf metadata to the backend.
-4. Backend creates an `ImageEvent`.
-5. ML service processes the image.
-6. Recognition result is returned with confidence.
-7. If confidence is sufficient, backend creates a negative `StockMovement` and updates current stock.
-8. If confidence is low, event is sent to manual review.
-9. The frontend shows the updated stock.
+![Sequence of processing a photograph](diagrams/sequence.svg)
 
-### Flow B — incoming goods placement
+1. The device sends a photograph with its capture time.
+2. The backend checks the device and the file, stores the photograph and creates an event with the status `RECEIVED`.
+3. After the transaction is committed, the backend sends the event id, the shelf id and the company alias to Kafka and answers `202` with the event id. The answer does not wait for recognition, but the order is not guaranteed: the consumer may start before the device has received it.
+4. The consumer reads the message, sets `PROCESSING` and sends the photograph to Vision.
+5. Vision returns the count.
+6. The backend locks the stock record of the shelf and rejects a photograph that is not newer than the last processed one.
+7. The count, the new balance and the status `PROCESSED` are saved in one transaction. If the quantity has changed, the same transaction creates a movement with a reference to the photograph.
 
-1. Worker selects/scans the incoming product.
-2. Backend checks existing product locations and free shelf capacity.
-3. System returns recommended shelf.
-4. Worker places the product.
-5. Camera event confirms the stock increase or worker confirms it manually.
+If Vision fails or a check does not pass, the balance stays unchanged, the event stays in `PROCESSING` and the reason is in the backend log. If Kafka is unreachable, the event stays in `RECEIVED`. What to do: [runbook](../Backend/runbooks/image-recognition-pipeline-degraded.md).
 
-### Flow C — replenishment calculation
+### Flow B — purchase planning
 
-1. Scheduler runs periodically.
-2. System loads current stock, planned demand and recent consumption history.
-3. It calculates stock expected to remain by the required date.
-4. Product shelf life is considered when deciding when the product may be ordered.
-5. If usable stock is insufficient, the system creates a replenishment recommendation.
-6. Manager reviews and confirms/rejects it.
-7. Extended version: confirmed recommendation is sent to an external supplier API.
+1. A manager uploads an Excel file with orders on the *Purchasing* page.
+2. Planning takes the token of the user and reads stock batches and daily sales from the backend.
+3. For every day it adds known orders to the average sales of the same weekday, removes expired batches and uses the batch that expires first.
+4. If the stock is not enough, it recommends to buy the missing quantity one day earlier.
+5. The backend saves the recommendations. Decided ones are never changed by a repeated run.
+6. The manager approves, rejects or modifies each recommendation.
+
+Calculation and example: [Planning/README.md](../Planning/README.md).
+
+### Flow C — a new employee
+
+1. The employee registers with the alias of the company.
+2. The administrator assigns a role with `PUT /company/members/{userId}/role`.
+3. The employee signs in and sees only the data of this company.
 
 ---
 
 ## 10. API outline
 
-Suggested endpoint groups:
+The complete description is generated from the code: [api/openapi.yaml](api/openapi.yaml), [API reference](https://skri1l.github.io/Smart-Warehouse/api/).
 
-```text
-POST   /api/auth/login
-GET    /api/users
+| Area | Paths |
+|---|---|
+| Sign-in and company | `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/me`, `/company/members`, `/users` |
+| Structure | `/warehouses`, `/racks`, `/shelves`, `/devices`, `/products` |
+| Photographs | `POST /devices/{deviceId}/images`, `/image-events`, `/recognition-results` |
+| Stock | `/shelf-stock`, `/stock-movements`, `/stocks` |
+| Purchases | `/demand-plans`, `/replenishment-recommendations`, `/purchase-orders` |
+| Data for Planning | `GET /planning/snapshot`, `POST /planning/recommendations` |
+| Planning service | `POST /planning` with the order file; on the server under `/planning-api/` |
 
-GET    /api/warehouses
-POST   /api/warehouses
-GET    /api/shelves
-POST   /api/shelves
-GET    /api/shelves/{id}/stock
-
-GET    /api/products
-POST   /api/products
-GET    /api/products/{id}/locations
-
-POST   /api/device-events/images
-GET    /api/image-events/{id}
-GET    /api/recognition-results/review
-PATCH  /api/recognition-results/{id}/confirm
-
-GET    /api/inventory
-GET    /api/inventory/movements
-POST   /api/inventory/adjustments
-
-GET    /api/placement/recommendations
-
-GET    /api/demand-plans
-POST   /api/demand-plans
-
-GET    /api/replenishment/recommendations
-POST   /api/replenishment/recalculate
-PATCH  /api/replenishment/recommendations/{id}
-
-GET    /api/purchase-requests
-POST   /api/purchase-requests/{id}/confirm
-```
-
-Exact DTOs and contracts should be defined milestone by milestone.
+Controllers are mapped at the root. On the server the proxy publishes them under `/api/v1`.
 
 ---
 
 ## 11. Error handling
 
-API errors should use a common structure, for example:
+Business errors are produced in one place, `GlobalExceptionHandler`:
 
 ```json
-{
-  "timestamp": "2026-10-01T12:00:00Z",
-  "status": 400,
-  "error": "VALIDATION_ERROR",
-  "message": "Invalid request",
-  "path": "/api/products",
-  "details": []
-}
+{ "status": 404, "message": "Product is not found" }
 ```
 
-Important error cases:
+| Status | When |
+|---|---|
+| `400` | invalid request; validation errors use the default body of Spring |
+| `401` | no token, or an expired or invalid one |
+| `403` | the user has no role, or the role does not allow the operation |
+| `404` | the object does not exist or belongs to another company |
+| `409` | duplicate or conflicting state |
+| `503` | Keycloak is unavailable |
 
-- unknown shelf/device;
-- invalid image;
-- ML service unavailable;
-- low recognition confidence;
-- insufficient shelf capacity;
-- product not found;
-- unauthorized access;
-- conflicting stock update.
+Errors of background processing cannot be returned to the device: they are written to the log, see flow A.
 
 ---
 
 ## 12. Testing strategy
 
-### Backend
+| Component | Tests |
+|---|---|
+| Backend | Unit tests (JUnit 6.0.3, Mockito), controller tests (MockMvc), integration tests with PostgreSQL 17 and the real migrations; line coverage gate 90% |
+| Planning | Unit tests of the calculation, controller tests, reading of the order file |
+| Vision | Tests of the API and of box filtering; exact count on 47 labelled photographs with the real model |
+| Web UI | Vitest, Testing Library, Playwright scenarios and layout checks on seven screen sizes, from 360 pixels |
+| Device | pytest, including the emulator against the mock server |
 
-- unit tests for business logic;
-- controller/API tests;
-- repository integration tests;
-- integration tests with PostgreSQL/Testcontainers;
-- security tests;
-- tests for replenishment calculations.
-
-### ML
-
-- fixed validation image set;
-- accuracy measurement for supported products;
-- handling of empty shelf / multiple objects / poor image quality.
-
-### End-to-end
-
-At least these scenarios should be demonstrated:
-
-1. Remove product -> image processed -> stock decreases.
-2. Add product -> stock increases.
-3. Search product -> shelf location returned.
-4. Planned demand exceeds projected stock -> recommendation created.
-5. Low-confidence recognition -> manual review instead of automatic stock mutation.
+The labelled photographs were also used to choose the settings of the detector, so the result shows feasibility and not the accuracy in a real warehouse. How to run the tests: section 17.
 
 ---
 
 ## 13. Definition of Done for the project
 
-The diploma MVP is complete when:
-
-- backend, frontend, database and ML service are integrated;
-- at least one physical or simulated shelf can send images;
-- supported products can be recognized with acceptable demo accuracy;
-- inventory updates are recorded and visible in the UI;
-- product location and placement recommendation work;
-- planned demand and shelf life participate in replenishment logic;
-- replenishment recommendations are generated;
-- authorization is implemented;
-- API is documented in Swagger/OpenAPI;
-- project is deployed and can be demonstrated end-to-end;
-- critical flows have automated tests;
-- README contains setup and demo instructions.
+| Criterion | State |
+|---|---|
+| Backend, web UI, database and Vision work together | Done |
+| A physical or simulated shelf sends photographs | Done |
+| Supported products are counted on the demo photographs | Done: 47 of 47 |
+| Stock changes are recorded and visible in the UI | Done |
+| Product location is shown | Done |
+| Known demand and expiration dates take part in planning | Done |
+| Recommendations are created and decided by a manager | Done |
+| Authorization by roles and isolation of companies | Done |
+| API described with OpenAPI | Done |
+| Critical flows have automated tests | Done |
+| Setup and demo instructions | Done |
+| Measurements with users and under load | Open, see [REQUIREMENTS.md](REQUIREMENTS.md#goals-and-indicators) |
 
 ---
 
 ## 14. Team responsibility
 
-### Ivan Samal
-
-Primary responsibility:
-
-- Java/Spring backend;
-- database design;
-- inventory business logic;
-- image-event processing integration;
-- ML/CV integration;
-- forecasting/replenishment logic.
-
-### Uladzislau Mikhayevich
-
-Primary responsibility:
-
-- frontend web application (JavaScript, React);
-- responsive (adaptive) UI;
-- server hosting and deployment;
-- API documentation and frontend integration.
-
-Both developers participate in integration, testing and final demo preparation.
+| Part | Ivan Samal | Uladzislau Mikhayevich |
+|---|---|---|
+| Backend and API | business logic, processing of photographs, planning | API documentation |
+| Database | model, migrations, isolation of companies | |
+| Recognition | first version of the counting service, integration with the backend | YOLO-World detector and its settings, labelled photographs, accuracy tests, second product, confidence experiment |
+| Security | Keycloak, roles, protection of operations | session of the web UI |
+| Testing | Backend and Planning | web UI and device |
+| Web UI | | design and implementation |
+| Shelf device and emulator | | design and implementation |
+| Delivery and cloud | | pipelines, AWS infrastructure |
 
 ---
 
 ## 15. Main project risks
 
-### Computer-vision accuracy
-
-Risk: object quantity may be difficult to determine from a single camera angle.  
-Mitigation: restrict MVP to several known products and controlled shelf conditions; preserve manual confirmation flow.
-
-### Hardware integration
-
-Risk: camera/controller work can consume too much time.  
-Mitigation: define a simple HTTP image-upload protocol and support a simulator from week 2.
-
-### Automatic purchasing
-
-Risk: real suppliers may not expose an accessible API.  
-Mitigation: implement internal purchase requests first; external supplier API is optional.
-
-### Forecasting data shortage
-
-Risk: no real historical warehouse dataset exists.  
-Mitigation: support manually defined planned demand and generate synthetic historical data for forecasting demonstration.
-
-### Scope growth
-
-Risk: multi-warehouse, advanced AI and purchasing integrations may exceed 12 weeks.  
-Mitigation: keep a strict MVP and treat integrations as extensions.
+The risk register with probability, impact and response is in [REQUIREMENTS.md](REQUIREMENTS.md#risk-register).
 
 ## 16. How to run the application
 
@@ -627,22 +335,16 @@ A template is provided in:
 Backend/.env.example
 ```
 
-Example configuration:
+The template works for a local start. Copy it and change ports or passwords if needed:
 
-```env
-POSTGRES_DB=smart_warehouse
-POSTGRES_USER=smart_warehouse
-POSTGRES_PASSWORD=change_me
-
-POSTGRES_PORT=5432
-BACKEND_PORT=8080
+```bash
+cd Backend
+cp .env.example .env
 ```
-
-Create a `.env` file inside the `Backend` directory and configure the required values before starting the application.
 
 ### Run with Docker Compose
 
-The recommended way to run the backend and PostgreSQL database is Docker Compose.
+The recommended way to run the whole server side is Docker Compose.
 
 Navigate to the backend directory:
 
@@ -653,16 +355,19 @@ cd Backend
 Build and start the application:
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
 Docker Compose starts:
 
 - PostgreSQL 17;
-- Smart Warehouse backend;
-- persistent PostgreSQL storage.
+- Keycloak 26 with the local realm and demo users;
+- Apache Kafka 3.9;
+- the Vision service;
+- the backend;
+- the Planning service.
 
-The backend starts only after PostgreSQL passes its health check.
+The backend starts only after PostgreSQL, Keycloak, Kafka and Vision pass their health checks. Liquibase creates the schema on the first start. The first build takes longer because the detection model is downloaded.
 
 By default, the backend is available at:
 
@@ -670,13 +375,24 @@ By default, the backend is available at:
 http://localhost:8080
 ```
 
-PostgreSQL is available at:
+| Service | Address |
+|---|---|
+| Swagger UI | `http://localhost:8080/swagger-ui.html` |
+| Planning | `http://localhost:8081/swagger-ui.html` |
+| Vision | `http://localhost:8000/docs` |
+| Keycloak | `http://localhost:8180` |
+| PostgreSQL | `localhost:5432` |
+| Kafka | `localhost:9092` |
 
-```text
-localhost:5432
+The exact ports depend on the values configured in the `.env` file. Demo users are `admin`, `manager` and `worker`; the password equals the user name ([KEYCLOAK.md](KEYCLOAK.md)).
+
+Create the demo warehouse, shelves, products and stock from the repository root:
+
+```bash
+python3 scripts/seed_backend.py
 ```
 
-The exact ports depend on the values configured in the `.env` file.
+The web UI is started from `Frontend/` with `npm ci` and `npm run dev:api` and opens on `http://localhost:5173`.
 
 To stop the application:
 
@@ -684,17 +400,17 @@ To stop the application:
 docker compose down
 ```
 
-To stop the application and delete the PostgreSQL volume:
+To stop the application and delete its volumes (database, photographs, Kafka log):
 
 ```bash
 docker compose down -v
 ```
 
-The `-v` option removes the database volume and deletes locally stored database data.
+The `-v` option deletes all locally stored data.
 
 ### Run the backend without Docker
 
-The backend can also be started directly if PostgreSQL is already running.
+The backend can also be started directly if PostgreSQL, Keycloak and Kafka are already running. Photographs additionally need the Vision service.
 
 The default local database configuration is:
 
@@ -710,7 +426,11 @@ The database configuration can be overridden using:
 SPRING_DATASOURCE_URL
 SPRING_DATASOURCE_USERNAME
 SPRING_DATASOURCE_PASSWORD
-SPRING_JPA_HIBERNATE_DDL_AUTO
+KEYCLOAK_SERVER_URL
+KEYCLOAK_ISSUER_URI
+KEYCLOAK_CLIENT_SECRET
+SPRING_KAFKA_BOOTSTRAP_SERVERS
+VISION_BASE_URL
 ```
 
 Navigate to:
@@ -763,7 +483,7 @@ Swagger UI contains the implemented REST endpoints and allows developers to insp
 
 Backend tests use:
 
-- JUnit;
+- JUnit 6.0.3;
 - Mockito;
 - Spring Boot Test;
 - Spring MVC testing tools;
@@ -776,39 +496,17 @@ The test source code is located in:
 Backend/src/test/java/
 ```
 
-The test configuration is located in:
-
-```text
-Backend/src/test/resources/application-test.properties
-```
+The test configuration is located in `Backend/src/test/resources/`.
 
 ### Test database
 
-Repository integration tests use a real PostgreSQL database.
+Integration tests use a real PostgreSQL 17 on port `5433`. Start it once:
 
-The current test configuration is:
-
-```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/smart_warehouse_test
-spring.datasource.username=postgres
-spring.datasource.password=postgres
-
-spring.datasource.driver-class-name=org.postgresql.Driver
-
-spring.jpa.hibernate.ddl-auto=create-drop
+```bash
+docker run -d --name smart-warehouse-test-db -p 5433:5432 -e POSTGRES_DB=smart_warehouse_test -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres postgres:17
 ```
 
-Before running repository tests:
-
-1. PostgreSQL must be running.
-2. A database named `smart_warehouse_test` must exist.
-3. PostgreSQL must accept the credentials configured in `application-test.properties`.
-
-The test schema is created automatically when the test context starts and removed after the test execution because Hibernate uses:
-
-```properties
-spring.jpa.hibernate.ddl-auto=create-drop
-```
+Liquibase creates the schema from the same migrations as in production, and Hibernate only validates it. Keycloak, Kafka and Vision are replaced by substitutes, so they do not have to run.
 
 ### Run all backend tests
 
@@ -892,11 +590,12 @@ With globally installed Maven:
 mvn verify
 ```
 
-Maven test reports are generated in:
+`verify` also builds the coverage report and fails if line coverage is below 90%.
 
-```text
-Backend/target/surefire-reports/
-```
+| Report | Location |
+|---|---|
+| Test reports | `Backend/target/surefire-reports/` |
+| Coverage | `Backend/target/site/jacoco/index.html` |
 
 A successful test execution finishes with:
 

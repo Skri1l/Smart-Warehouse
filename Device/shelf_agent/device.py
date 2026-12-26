@@ -12,7 +12,13 @@ import threading
 from shelf_agent.agent import ShelfAgent, run_heartbeat
 from shelf_agent.camera.base import CameraSource
 from shelf_agent.camera.folder import FolderSource
-from shelf_agent.config import CameraConfig, ConfigError, DeviceConfig, TriggerConfig
+from shelf_agent.config import (
+    CameraConfig,
+    ConfigError,
+    Credentials,
+    DeviceConfig,
+    TriggerConfig,
+)
 from shelf_agent.registration import connect
 from shelf_agent.transport.client import BackendClient
 from shelf_agent.transport.outbox import Outbox
@@ -70,7 +76,9 @@ def build_trigger(config: TriggerConfig) -> Trigger:
 
 def run_device(config: DeviceConfig, stop: threading.Event) -> None:
     """Run one shelf agent until ``stop`` is set or its source is exhausted."""
-    client = BackendClient(config.backend, config.identity)
+    client = BackendClient(
+        config.backend, config.identity, credentials=Credentials.from_env()
+    )
     if not connect(
         client,
         register=config.register,

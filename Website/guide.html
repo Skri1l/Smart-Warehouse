@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Smart Warehouse — How to use</title>
-  <meta name="description" content="Install Smart Warehouse, log in for the first time and learn the core workflows.">
+  <meta name="description" content="Sign in to Smart Warehouse and learn the work of a worker, a manager and an administrator.">
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="container">
       <a class="brand" href="index.html">Smart Warehouse</a>
       <nav>
-        <a href="index.html">Download</a>
+        <a href="index.html">About</a>
         <a href="guide.html" aria-current="page">How to use</a>
         <a href="https://skri1l.github.io/Smart-Warehouse/app/">Demo app</a>
         <a href="https://skri1l.github.io/Smart-Warehouse/api/">API</a>
@@ -24,75 +24,56 @@
   <main class="container guide">
     <section class="hero">
       <h1>How to use Smart Warehouse</h1>
-      <p>Installation, first login and the everyday workflows for warehouse workers and managers.</p>
+      <p>Sign-in and the everyday work of warehouse workers, managers and administrators.</p>
     </section>
 
     <nav class="toc" aria-label="Contents">
       <ol>
-        <li><a href="#install">Install the application</a></li>
-        <li><a href="#login">First login</a></li>
+        <li><a href="#login">Sign in</a></li>
         <li><a href="#dashboard">Read the dashboard</a></li>
         <li><a href="#find">Find a product</a></li>
-        <li><a href="#review">Confirm a recognition review</a></li>
-        <li><a href="#purchase">Handle purchase recommendations</a></li>
-        <li><a href="#admin">Manage warehouses and products</a></li>
+        <li><a href="#history">Check the history</a></li>
+        <li><a href="#purchase">Plan purchases</a></li>
+        <li><a href="#admin">Connect shelves and people</a></li>
       </ol>
     </nav>
 
-    <h2 id="install">1. Install the application</h2>
+    <h2 id="login">1. Sign in</h2>
     <ol>
-      <li>Open the <a href="index.html">Download</a> page and pick your operating system.</li>
-      <li><strong>Windows:</strong> run the installer and follow the wizard.</li>
-      <li><strong>macOS:</strong> open the disk image and drag Smart Warehouse into Applications.</li>
-      <li><strong>Linux:</strong> make the downloaded file executable and run it.</li>
+      <li>Open the address of your company in a browser. To look around first, use the <a href="https://skri1l.github.io/Smart-Warehouse/app/">demo app</a>.</li>
+      <li>Enter your user name and password.</li>
+      <li>A new employee registers with the alias of the company and waits until the administrator assigns a role. Until then the system shows no data.</li>
     </ol>
-    <p class="note">Installers are not published yet. Until then, developers can run the client from source as described in the repository's <a href="https://github.com/Skri1l/Smart-Warehouse/blob/develop/Frontend/README.md">Frontend README</a>.</p>
+    <p class="note">The menu depends on the role: <strong>Purchasing</strong> is visible to managers and administrators, <strong>Devices</strong> to administrators.</p>
 
-    <h2 id="login">2. First login</h2>
+    <h2 id="dashboard">2. Read the dashboard</h2>
+    <p>The dashboard is the first screen after sign-in. It shows key figures, stock movements of the last seven days, products with low stock, recent movements and new purchase recommendations.</p>
+
+    <h2 id="find">3. Find a product</h2>
     <ol>
-      <li>Start the application. On first launch, enter the server address provided by your administrator.</li>
-      <li>Sign in with the username and password your administrator created for you.</li>
-      <li>What you see depends on your role: <em>warehouse worker</em> or <em>manager / administrator</em>.</li>
-    </ol>
-    <div class="screenshot">Screenshot: login window (coming soon)</div>
-
-    <h2 id="dashboard">3. Read the dashboard</h2>
-    <p>The dashboard is the first screen after login. It shows:</p>
-    <ul>
-      <li><strong>Current stock</strong> across shelves;</li>
-      <li><strong>Low-stock products</strong> that need attention;</li>
-      <li><strong>Recent movements</strong> — every stock change with time, shelf, amount and source;</li>
-      <li><strong>Recognition errors</strong> waiting for manual review;</li>
-      <li><strong>Purchase recommendations</strong> (managers).</li>
-    </ul>
-    <div class="screenshot">Screenshot: dashboard (coming soon)</div>
-
-    <h2 id="find">4. Find a product</h2>
-    <ol>
-      <li>Type a SKU or product name into the search field.</li>
-      <li>Select the product to see every shelf that holds it and the quantity on each.</li>
-      <li>Open the history tab to see how its stock changed over time.</li>
+      <li>Open <strong>Products</strong> and type a SKU or a name into the search field.</li>
+      <li>Open the product to see every shelf that holds it, the quantity on each shelf and its history.</li>
+      <li><strong>Shelves</strong> shows the same data by rack: the product on each shelf, how full it is and the state of its camera.</li>
     </ol>
 
-    <h2 id="review">5. Confirm a recognition review</h2>
-    <p>When camera recognition is not confident enough, stock is <strong>not</strong> changed automatically. Instead, the result appears in the review queue.</p>
-    <ol>
-      <li>Open the review queue from the dashboard.</li>
-      <li>Compare the shelf image with the detected product and quantity.</li>
-      <li>Confirm the result, correct the quantity, or reject it. Only confirmed results update stock.</li>
-    </ol>
-    <div class="screenshot">Screenshot: recognition review (coming soon)</div>
+    <h2 id="history">4. Check the history</h2>
+    <p><strong>Movements</strong> lists every stock change with its time, shelf, quantity, type and source, and can be filtered by type and source. A change with the source <em>camera</em> comes from a shelf photograph.</p>
 
-    <h2 id="purchase">6. Handle purchase recommendations</h2>
-    <p>Managers only. The system forecasts demand from stock history and planned demand, accounting for shelf life, and suggests what to order.</p>
+    <h2 id="purchase">5. Plan purchases</h2>
+    <p>For managers and administrators.</p>
     <ol>
-      <li>Open a recommendation to see the product, required quantity, required-by date and the explanation.</li>
-      <li>Confirm, modify the quantity, or reject it.</li>
-      <li>To plan ahead, add planned demand for a product on a given date — future recommendations will include it.</li>
+      <li>Prepare an Excel file with the columns order number, SKU, product name, quantity and date of need.</li>
+      <li>Open <strong>Purchasing</strong>, choose <strong>Plan purchases</strong> and select the file. If the file contains errors, all invalid rows are listed.</li>
+      <li>Read the explanation of each recommendation: demand, forecast, usable stock and shortage.</li>
+      <li>Approve, reject or modify it. A repeated calculation never changes a recommendation on which you have already decided.</li>
     </ol>
 
-    <h2 id="admin">7. Manage warehouses and products</h2>
-    <p>Administrators can create and edit warehouses, zones, racks and shelves; register shelf devices; and maintain the product catalogue (SKU, name, category, unit, shelf life). When goods arrive, the application recommends a shelf based on capacity and current placement.</p>
+    <h2 id="admin">6. Connect shelves and people</h2>
+    <ol>
+      <li>Open <strong>Shelves</strong> and choose <strong>Add shelf</strong>: select or create the rack, name the shelf and choose its product. Managers can do this too.</li>
+      <li>Choose <strong>Connect camera</strong> on the new shelf, or <strong>Register camera</strong> on the page <strong>Devices</strong>. A shelf can have one camera and should hold one product, because the camera only counts items.</li>
+      <li>Assign roles to new employees through the API: <code>PUT /company/members/{userId}/role</code> in Swagger UI.</li>
+    </ol>
   </main>
 
   <footer class="site">

@@ -1,0 +1,186 @@
+{
+  "realm": "smart-warehouse",
+  "enabled": true,
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "sslRequired": "external",
+  "accessTokenLifespan": 900,
+  "organizationsEnabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "ADMIN",
+        "description": "Warehouse administrator"
+      },
+      {
+        "name": "MANAGER",
+        "description": "Warehouse manager"
+      },
+      {
+        "name": "WORKER",
+        "description": "Warehouse worker"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-smart-warehouse",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "smart-warehouse-backend",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_BACKEND_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email",
+        "organization",
+        "kc-admin-api"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-smart-warehouse-backend",
+      "enabled": true,
+      "serviceAccountClientId": "smart-warehouse-backend",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "view-realm",
+          "manage-organizations"
+        ]
+      }
+    },
+    {
+      "username": "worker",
+      "email": "worker@smart-warehouse.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "worker",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "WORKER"
+      ],
+      "firstName": "Worker",
+      "lastName": "User"
+    },
+    {
+      "username": "manager",
+      "email": "manager@smart-warehouse.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "manager",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "MANAGER"
+      ],
+      "firstName": "Manager",
+      "lastName": "User"
+    },
+    {
+      "username": "admin",
+      "email": "admin@smart-warehouse.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN"
+      ],
+      "firstName": "Admin",
+      "lastName": "User"
+    },
+    {
+      "username": "kfc_admin",
+      "email": "admin@kfc.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "kfc_admin",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN"
+      ],
+      "firstName": "KFC",
+      "lastName": "Admin"
+    }
+  ],
+  "organizations": [
+    {
+      "name": "McDonald's",
+      "alias": "mcdonalds",
+      "enabled": true,
+      "domains": [
+        {
+          "name": "mcdonalds.local",
+          "verified": false
+        }
+      ],
+      "members": [
+        {
+          "username": "admin"
+        },
+        {
+          "username": "manager"
+        },
+        {
+          "username": "worker"
+        }
+      ]
+    },
+    {
+      "name": "KFC",
+      "alias": "kfc",
+      "enabled": true,
+      "domains": [
+        {
+          "name": "kfc.local",
+          "verified": false
+        }
+      ],
+      "members": [
+        {
+          "username": "kfc_admin"
+        }
+      ]
+    }
+  ]
+}

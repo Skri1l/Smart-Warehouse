@@ -3,6 +3,7 @@
 For every shelf of the scenario: warehouse, rack and shelf label, the
 device registered for its key (or that the emulator will register it),
 the current stock, and links to Swagger and to the raw JSON endpoints.
+Signs in as SW_USERNAME / SW_PASSWORD (default: the local admin).
 Standard library only (``tomllib`` needs Python 3.11+).
 
     python3 scripts/pipeline_info.py Device/scenarios/webcam/scenario.toml
@@ -18,28 +19,32 @@ from typing import Any
 from urllib.error import URLError
 from urllib.request import urlopen
 
+from backend_auth import authorized, sign_in
+
 BOLD, DIM, RESET = "\033[1m", "\033[2m", "\033[0m"
 
 
-def get(base_url: str, path: str) -> Any:
+def get(base_url: str, token: str, path: str) -> Any:
     try:
-        with urlopen(base_url + path, timeout=10) as response:
+        with urlopen(authorized(base_url + path, token), timeout=10) as response:
             return json.load(response)
     except (URLError, ValueError):
         return None
 
 
-def describe_shelf(base_url: str, name: str, shelf_id: int, device_key: str) -> None:
-    shelf = get(base_url, f"/shelves/{shelf_id}")
+def describe_shelf(
+    base_url: str, token: str, name: str, shelf_id: int, device_key: str
+) -> None:
+    shelf = get(base_url, token, f"/shelves/{shelf_id}")
     if shelf is None:
         print(f"  {BOLD}{name}{RESET}: shelf {shelf_id} does NOT exist in the backend")
         print("      run: scripts/pipeline.sh seed")
         return
-    rack = get(base_url, f"/racks/{shelf['rackId']}") or {}
-    warehouse = get(base_url, f"/warehouses/{rack.get('warehouseId')}") or {}
-    devices = get(base_url, "/devices") or []
+    rack = get(base_url, token, f"/racks/{shelf['rackId']}") or {}
+    warehouse = get(base_url, token, f"/warehouses/{rack.get('warehouseId')}") or {}
+    devices = get(base_url, token, "/devices") or []
     device = next((d for d in devices if d["deviceKey"] == device_key), None)
-    stock = get(base_url, f"/shelf-stock/shelf/{shelf_id}") or []
+    stock = get(base_url, token, f"/shelf-stock/shelf/{shelf_id}") or []
 
     print(
         f"  {BOLD}{name}{RESET} -> shelf {BOLD}#{shelf_id} {shelf['label']}{RESET}"
@@ -61,7 +66,7 @@ def describe_shelf(base_url: str, name: str, shelf_id: int, device_key: str) -> 
             " the emulator will stop; run scripts/pipeline.sh reset"
         )
     for row in stock:
-        product = get(base_url, f"/products/{row['productId']}") or {}
+        product = get(base_url, token, f"/products/{row['productId']}") or {}
         print(
             f"      stock    {product.get('sku', row['productId'])}:"
             f" quantity {BOLD}{row['quantity']}{RESET}"
@@ -94,8 +99,11 @@ def main() -> None:
     source = f"webcam {args.webcam}" if args.webcam is not None else "photos from disk"
     scenario_name = f"{args.scenario.parent.parent.name}/{args.scenario.parent.name}"
     print(f"{BOLD}Shelves of {scenario_name}{RESET} ({source}):")
+    token = sign_in(base_url)
     for shelf in scenario.get("shelves", []):
-        describe_shelf(base_url, shelf["name"], shelf["shelf_id"], shelf["device_key"])
+        describe_shelf(
+            base_url, token, shelf["name"], shelf["shelf_id"], shelf["device_key"]
+        )
     print()
 
 

@@ -1,0 +1,45 @@
+name: Planning CI
+
+on:
+  # Also the test stage of "Deploy to AWS" (deploy-aws.yml).
+  workflow_call:
+  pull_request:
+    paths:
+      - "Planning/**"
+      - ".github/workflows/planning-ci.yml"
+
+  push:
+    branches: [main, develop]
+    paths:
+      - "Planning/**"
+      - ".github/workflows/planning-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  # github.workflow keeps runs called from deploy-aws.yml apart from push runs.
+  group: planning-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: Planning
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Verify planning
+        run: mvn -B verify

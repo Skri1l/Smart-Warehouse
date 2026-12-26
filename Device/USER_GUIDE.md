@@ -105,7 +105,7 @@ Terminal 1 shows the same events arriving. That's it: the whole sending path wor
 
 ### 4.1 Start the backend
 
-From the repository root, either with Docker (PostgreSQL included):
+From the repository root with Docker (PostgreSQL, Keycloak, Kafka, Vision and Planning included):
 
 ```powershell
 cd Backend
@@ -113,11 +113,13 @@ copy .env.example .env      # Linux/macOS: cp .env.example .env
 docker compose up -d --build
 ```
 
-or with Maven against your own PostgreSQL (`cd Backend; ./mvnw spring-boot:run`).
-
-Open Swagger UI: **http://localhost:8080/swagger-ui.html**. Everything below can be done there with **Try it out → Execute**.
+Open Swagger UI: **http://localhost:8080/swagger-ui.html**. Everything below can be done there with **Try it out → Execute**. First call `POST /auth/login` with `admin` / `admin`, press **Authorize** and paste the `accessToken`.
 
 ### 4.2 Create the shelves (once per database)
+
+**Easiest: the demo data script.** `python3 scripts/seed_backend.py` from the repository root signs in as `admin` and creates everything the bundled scenarios need: four shelves, two products and one stock record on shelves 2, 3 and 4. Then go to [4.4](#44-run).
+
+**In the web UI.** As a manager or admin open *Shelves → Add shelf*: pick or create the rack (the first rack also creates the warehouse), name the shelf and choose the product on it. As an admin press *Connect camera* on the new shelf: the dialog registers the device and shows the exact emulator command (`--shelf-id`, `--device-key`) and the Raspberry Pi config. The API steps below do the same.
 
 Devices are created by the emulator automatically, but **the shelves they sit on must exist**. Create a warehouse, a rack and as many shelves as the scenario needs. Each `POST` returns the new id in the response body; write the ids down.
 
@@ -142,12 +144,13 @@ The demo scenario uploads the photos for recognition (`protocol = "device-images
 The same with `curl` (bash or Git Bash):
 
 ```bash
-curl -X POST localhost:8080/warehouses -H "Content-Type: application/json" -d '{"name":"Main warehouse","address":"Minsk"}'
-curl -X POST localhost:8080/racks/warehouse/1 -H "Content-Type: application/json" -d '{"label":"A","warehouseId":1}'
-curl -X POST localhost:8080/shelves -H "Content-Type: application/json" -d '{"label":"A-1","capacity":20,"rackId":1}'
-curl -X POST localhost:8080/shelves -H "Content-Type: application/json" -d '{"label":"A-2","capacity":20,"rackId":1}'
-curl -X POST localhost:8080/products -H "Content-Type: application/json" -d '{"sku":"COCA-COLA","name":"Coca-Cola can 0.33 l"}'
-curl -X POST localhost:8080/shelf-stock -H "Content-Type: application/json" -d '{"shelfId":2,"productId":1,"quantity":1,"expirationDate":"2027-12-31"}'
+TOKEN=$(curl -s -X POST localhost:8080/auth/login -H "Content-Type: application/json" -d '{"username":"admin","password":"admin"}' | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+curl -X POST localhost:8080/warehouses -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Main warehouse","address":"Minsk"}'
+curl -X POST localhost:8080/racks/warehouse/1 -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"label":"A","warehouseId":1}'
+curl -X POST localhost:8080/shelves -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"label":"A-1","capacity":20,"rackId":1}'
+curl -X POST localhost:8080/shelves -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"label":"A-2","capacity":20,"rackId":1}'
+curl -X POST localhost:8080/products -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"sku":"COCA-COLA","name":"Coca-Cola can 0.33 l"}'
+curl -X POST localhost:8080/shelf-stock -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"shelfId":2,"productId":1,"quantity":1,"expirationDate":"2027-12-31"}'
 ```
 
 The Vision service must be running too (`http://127.0.0.1:8000/docs`, see [Vision/README.md](../Vision/README.md)). With Docker Compose it starts together with the backend.
@@ -168,7 +171,11 @@ Don't set `device_id`. The backend generates it, and the emulator finds it by `d
 
 ### 4.4 Run
 
+The backend accepts only signed-in users, so give the emulator a user of your company ([4.6](#46-against-the-cloud-aws-or-any-backend-behind-keycloak)):
+
 ```powershell
+$env:SW_USERNAME = "admin"
+$env:SW_PASSWORD = "admin"
 python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml
 ```
 
@@ -187,17 +194,35 @@ Send a few frames with **Enter**.
 | The device exists, `lastSeenAt` updates (heartbeat every 30 s) | `GET /devices` |
 | The events of this device | `GET /image-events/device/{deviceId}` |
 | All events | `GET /image-events` |
-
 | The recognised quantity of the shelf | `GET /shelf-stock/shelf/{shelfId}` |
 | Detected count per photo | `GET /recognition-results` |
 
-With `protocol = "device-images"` every event is `PROCESSED`, `imagePath` is the copy saved by the backend, and the console shows the recognised count next to the label:
+With `protocol = "device-images"` the backend answers at once and counts the goods in the background, so the console shows only the event number and the label:
 
 ```text
-  [A2] 5.jpg -> sent, imageEvent #5, recognised x12 | expected COCA-COLA x12
+  [A2] 5.jpg -> sent, imageEvent #5 | expected COCA-COLA x12
 ```
 
-After the whole demo scenario the shelf stock is `3` (the label of `25.jpg`).
+The event goes from `RECEIVED` through `PROCESSING` to `PROCESSED`, usually within seconds to a minute on a CPU; `imagePath` is the copy saved by the backend. Compare `detectedQuantity` with the expected label. After the whole demo scenario shelf 2 has `3` items (the label of `25.jpg`).
+
+### 4.6 Against the cloud (AWS) or any backend behind Keycloak
+
+The backend accepts only requests of a signed-in user (Keycloak access token, role `ADMIN`, `MANAGER` or `WORKER`). The emulator signs in as that user and sends `Authorization: Bearer <token>` next to the device key. Give it the user in environment variables, never in the scenario file:
+
+| Variable | Meaning |
+|---|---|
+| `SW_USERNAME` + `SW_PASSWORD` | Recommended. The emulator calls `POST /auth/login` and signs in again when the token expires |
+| `SW_ACCESS_TOKEN` | A ready `accessToken` from `POST /auth/login`. It expires after a few minutes: fine for a quick check, not for `--auto` |
+
+The shelves must exist in the cloud database too (section 4.2, in `<AppUrl>/docs`). Then, in PowerShell:
+
+```powershell
+$env:SW_USERNAME = "manager"
+$env:SW_PASSWORD = "..."
+python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml --base-url https://3-73-179-104.sslip.io/api/v1
+```
+
+Bash: `export SW_USERNAME=manager SW_PASSWORD=...`. The `/api/v1` prefix is required: the cloud proxy forwards only that path to the backend.
 
 ## 5. Running the diploma demo
 
@@ -244,7 +269,7 @@ python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml --auto --i
 
 ```text
 scenarios/demo/
-├── images/          the photos (1.jpg … 25.jpg)
+├── images/          the photos (1.jpg … 47.jpg)
 ├── labels.csv       what is on each photo
 └── scenario.toml    which shelf sends which photos, in which order
 ```
@@ -256,7 +281,7 @@ scenarios/demo/
 
    ```csv
    file,sku,count
-   26.jpg,COCA-COLA,7
+   48.jpg,COCA-COLA,7
    ```
 
    `count` is how many items are really on the photo. The same file is used to measure recognition accuracy, so take care that it is correct.
@@ -343,6 +368,7 @@ python -m shelf_agent run --config FILE
 | `--interval N` | Seconds between photos of one shelf in `--auto` (default: `interval_s` from the scenario) |
 | `--base-url URL` | Use another backend, e.g. `http://192.168.1.10:8080`, without editing the scenario |
 | `--only A2 B1` | Emulate only these shelves |
+| `--shelf-id N` / `--device-key KEY` | Put the (only) emulated shelf on backend shelf `N` with this device key, e.g. as shown by *Connect camera* in the web UI. A multi-shelf scenario needs `--only` |
 | `--no-register` | Don't create missing devices; stop with an error instead |
 | `--reset-outbox` | Throw away photos still queued from a previous run |
 | `--webcam [N]` | Every shelf photographs with webcam N (default 0) instead of replaying files |
@@ -357,6 +383,8 @@ Exit codes: `0` ok, `2` configuration or registration problem, `3` backend unrea
 
 | Message | Cause | Fix |
 |---|---|---|
+| `backend: GET /devices: HTTP 401 ... set SW_ACCESS_TOKEN, or SW_USERNAME and SW_PASSWORD` | The backend requires a signed-in user | Set the variables (section 4.6) |
+| `... sign-in as '...' failed: HTTP 401` / `HTTP 403` on every request | Wrong password, or the user has no role yet | Check the password; an `ADMIN` assigns a role to the user |
 | `backend: GET /devices: ConnectError ...` | Backend not running, or wrong address/port | Start the backend; check `base_url` or pass `--base-url` |
 | `backend: POST /devices: HTTP 404 ... Shelf with id N is not found` | The scenario's `shelf_id` doesn't exist in this database | Create the shelf (section 4.2) and put its id in `shelf_id` |
 | `backend: POST /devices: HTTP 409 ... already has a device` / `... already exists` | That shelf already has another device, or the key is taken | Use a free shelf, or delete the old device: `DELETE /devices/{id}` |
@@ -368,9 +396,7 @@ Exit codes: `0` ok, `2` configuration or registration problem, `3` backend unrea
 | `-> REJECTED: ...` | Backend refused this photo for good (4xx) | The reason follows the colon. The photo is kept in `.outbox/<shelf>/rejected/` |
 | `all shelves are out of frames` | Every photo was sent | `q` and start again, or set `loop = true` |
 | `cannot listen on 127.0.0.1:8080 ...` (mock server) | Port taken, often by the backend | `mock-server --port 8099` + `emulate --base-url http://127.0.0.1:8099` |
-| `-> REJECTED: ... HTTP 409 ... exactly one stock record on the shelf` | The shelf has no `ShelfStock`, or more than one | Create one stock record for the shelf (section 4.2, step 6) |
-| `-> REJECTED: ... HTTP 409 ... same or a later capture time was already processed` | A newer photo of this shelf is already in the database | Expected when re-sending old frames; send newer ones |
-| `-> queued ... HTTP 502 ... Vision service request failed` | Vision service is not running | Start it, then `flush` |
+| Photos are `sent`, but the stock does not change | Processing failed in the background: Vision is stopped, the shelf has no stock record or several, or a newer photo was already processed | The reason is in `docker compose logs backend`; see the [runbook](../Backend/runbooks/image-recognition-pipeline-degraded.md). Fix it and send a new photo |
 | `camera: webcam needs OpenCV` | OpenCV not installed | `pip install -r requirements-webcam.txt` |
 | `camera: cannot open webcam 0 ...` | No camera, another app (Zoom, Teams, a browser) holds it, or Windows blocks it | Close the other app; Settings → Privacy & security → Camera → allow desktop apps; try `--webcam 1` |
 | `capturedAt` looks shifted by some hours | PC and backend use different time zones | Set `timestamp_zone = "utc"` in `[backend]` if the backend runs in UTC (e.g. in a container) |
@@ -378,7 +404,7 @@ Exit codes: `0` ok, `2` configuration or registration problem, `3` backend unrea
 ## 10. FAQ
 
 **Does the photo itself reach the server?**
-Yes, with `protocol = "device-images"` in `[backend]` (set in `scenarios/demo`). The photo is uploaded to `POST /devices/{id}/images`, the backend sends it to the Vision service and writes the count to the shelf stock. The default `image-events` protocol sends only the **path** to the photo (`imagePath`) and does not trigger recognition.
+Yes, with `protocol = "device-images"` in `[backend]` (set in `scenarios/demo`). The photo is uploaded to `POST /devices/{id}/images`; the backend answers at once, sends the photo to the Vision service in the background and writes the count to the shelf stock. The default `image-events` protocol sends only the **path** to the photo (`imagePath`) and does not trigger recognition.
 
 **How do I start the demo from a clean state?**
 `--reset-outbox` clears the emulator's own queue. Events already in the database stay there. Delete them with `DELETE /image-events/{id}`, or reset the whole database with `docker compose down -v` in `Backend/`. **That command deletes all data**, including shelves, so you then repeat section 4.2.

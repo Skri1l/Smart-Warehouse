@@ -7,15 +7,15 @@
 
 [backend]
 base_url = "http://192.168.1.10:8080"
-timeout_s = 10
-# "image-events": POST /image-events {deviceId, imagePath, capturedAt}, as in
-#                 the backend's Swagger (/swagger-ui.html). The image stays in
-#                 [camera] capture_dir; its path is sent.
+timeout_s = 30
 # "device-images": uploads the image to POST /devices/{id}/images; the backend
-#                 recognises it and updates the shelf stock. Raise timeout_s:
-#                 recognition takes several seconds.
-# "multipart":    RFC-0001 upload of the image itself, once the backend has it.
-protocol = "image-events"
+#                 answers 202, counts the goods in the background and updates
+#                 the shelf stock.
+# "image-events": POST /image-events {deviceId, imagePath, capturedAt}. Records
+#                 an event only: the image stays in [camera] capture_dir and
+#                 nothing is counted.
+# "multipart":    upload format of the first RFC-0001 draft, mock server only.
+protocol = "device-images"
 # capturedAt is a LocalDateTime (no zone): "local" matches the backend's own
 # receivedAt clock when both run in the same timezone; "utc" otherwise.
 timestamp_zone = "local"

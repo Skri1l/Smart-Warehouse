@@ -89,4 +89,58 @@ class ExcelOrderReaderTest {
       return out.toByteArray();
     }
   }
+
+  @Test
+  void readsCalculatedCellsAndSkipsBlankRows() throws IOException {
+    byte[] file = workbook(sheet -> {
+      text(sheet.createRow(1), "", " ", "", "", "");
+
+      Row row = sheet.createRow(2);
+      text(row, "B-1", "COLA", "Cola");
+      row.createCell(3).setCellFormula("10*2");
+      row.createCell(4).setCellFormula("DATE(2026,12,10)");
+      CellStyle dateStyle = sheet.getWorkbook().createCellStyle();
+      dateStyle.setDataFormat(sheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("dd.mm.yyyy"));
+      row.getCell(4).setCellStyle(dateStyle);
+      sheet.getWorkbook().getCreationHelper().createFormulaEvaluator().evaluateAll();
+    });
+
+    assertEquals(List.of(new OrderLine(3, "B-1", "COLA", "Cola", 20, LocalDate.of(2026, 12, 10))),
+      reader.read(new ByteArrayInputStream(file)));
+  }
+
+  @Test
+  void reportsMissingAndUnusableCells() throws IOException {
+    byte[] file = workbook(sheet -> {
+      text(sheet.createRow(1), "B-1", "COLA");
+
+      Row fraction = sheet.createRow(2);
+      text(fraction, "B-2", "COLA", "Cola");
+      fraction.createCell(3).setCellValue(2.5);
+      fraction.createCell(4).setCellValue(46000);
+
+      Row tooLarge = sheet.createRow(3);
+      text(tooLarge, "B-3", "COLA", "Cola");
+      tooLarge.createCell(3).setCellValue(3_000_000_000d);
+      tooLarge.createCell(4).setCellFormula("\"text\"");
+
+      Row textFormula = sheet.createRow(4);
+      text(textFormula, "B-4", "COLA", "Cola");
+      textFormula.createCell(3).setCellFormula("\"text\"");
+      textFormula.createCell(4).setCellValue("2026-12-10");
+      sheet.getWorkbook().getCreationHelper().createFormulaEvaluator().evaluateAll();
+    });
+
+    InvalidOrderFileException exception = assertThrows(InvalidOrderFileException.class,
+      () -> reader.read(new ByteArrayInputStream(file)));
+
+    assertEquals(List.of(
+      "Row 2: quantity must be a positive whole number",
+      "Row 2: date of need must be a date (yyyy-MM-dd or dd.MM.yyyy)",
+      "Row 3: quantity must be a positive whole number",
+      "Row 3: date of need must be a date (yyyy-MM-dd or dd.MM.yyyy)",
+      "Row 4: quantity must be a positive whole number",
+      "Row 4: date of need must be a date (yyyy-MM-dd or dd.MM.yyyy)",
+      "Row 5: quantity must be a positive whole number"), exception.getErrors());
+  }
 }

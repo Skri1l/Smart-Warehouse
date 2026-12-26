@@ -1,6 +1,6 @@
 # Planning service
 
-Plans purchases for the warehouse (Milestone 7, FR-12 – FR-15). It takes an order file, predicts regular
+Plans purchases for the warehouse (FR-12 – FR-15; reasons for the method: [ADR-0018](../Documentation/adr/0018-weekday-average-forecast.md)). It takes an order file, predicts regular
 sales for every day, plays stock forward day by day and stores replenishment recommendations in the Backend,
 where a manager approves or rejects them.
 
@@ -38,22 +38,26 @@ Today is Monday. Over the last 4 weeks the café sold on average 10 cans of cola
 Recommendation: order 30 cans on Wednesday, needed on Thursday, with the explanation
 `Short of 30 on 2026-12-10 (Thu): need 120 = ordered 100 [B-17] + forecast 20 (average of the last 4 Thus …)…`.
 
+An example order file for the demo shelves (COCA-COLA and TOILET-PAPER, 11 to 13 January 2027) is [`samples/orders-demo.xlsx`](samples/orders-demo.xlsx).
+Move the dates forward when they have passed: past orders are ignored.
+Managers upload such a file on the web UI's *Purchasing* page (*Plan purchases*).
+
 ## API
 
 `POST /planning` (multipart, part `file`, optional `dryRun=true` to calculate without saving). The response contains
 the recommendations, the day-by-day plan of every product, warnings and what the Backend did with the result.
-Errors: `400` with every invalid row listed, `502` if the Backend is unavailable or refuses the request.
+Errors: `400` with every invalid row listed, `401` / `403` if the user may not plan, `502` if the Backend is unavailable.
 Swagger UI: `http://localhost:8081/swagger-ui.html`.
 
 ## Running
 
-Planning signs in to the Backend as a user with the `MANAGER` or `ADMIN` role. Create it once:
-register it with `POST /auth/register`, then `UPDATE users SET role = 'MANAGER' WHERE username = 'planning';`.
+Planning has no account of its own. It takes the token of the user from the `Authorization: Bearer` header or from the
+cookie `SW_SESSION` and calls the Backend with it, so the user needs the `MANAGER` or `ADMIN` role and the plan covers
+only the company of this user. Without a token the answer is `401`, without the role `403`.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `BACKEND_BASE_URL` | `http://localhost:8080` | Backend address |
-| `BACKEND_USERNAME` / `BACKEND_PASSWORD` | `planning` / – | Planning user |
 | `PLANNING_HISTORY_WEEKS` | 4 | Weeks of sales history used by the forecast |
 | `PLANNING_LEAD_TIME_DAYS` | 1 | Days from order to delivery |
 | `PLANNING_MIN_HORIZON_DAYS` | 7 | Minimum number of days planned |

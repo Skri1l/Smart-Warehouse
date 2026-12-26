@@ -49,5 +49,48 @@ export function validateRecommendationChange({ quantity, requiredBy, reason }) {
   return errors;
 }
 
+/** Choice in a select that means "create a new one" instead of an existing id. */
+export const NEW_OPTION = 'new';
+
+const positiveInteger = (value) => {
+  const parsed = Number(value);
+  return String(value).trim() !== '' && Number.isInteger(parsed) && parsed > 0;
+};
+
+/**
+ * New shelf, optionally with a new warehouse, a new rack and a product on it.
+ * @param {{ needsWarehouse: boolean, warehouseName: string, warehouseAddress: string,
+ *   rackId: string, rackLabel: string, label: string, capacity: string,
+ *   productId: string, sku: string, productName: string, quantity: string,
+ *   expirationDate: string }} values `rackId` / `productId` are an id, `NEW_OPTION`
+ *   or (product only) `''` for an empty shelf.
+ * @returns {Record<string, string>}
+ */
+export function validateShelf(values) {
+  const errors = {};
+  if (values.needsWarehouse) {
+    if (!values.warehouseName.trim()) errors.warehouseName = 'Name the warehouse.';
+    if (!values.warehouseAddress.trim()) errors.warehouseAddress = 'Enter the address.';
+  }
+  if (!values.rackId) errors.rackId = 'Choose a rack.';
+  else if (values.rackId === NEW_OPTION && !values.rackLabel.trim()) {
+    errors.rackLabel = 'Name the new rack, e.g. A.';
+  }
+  if (!values.label.trim()) errors.label = 'Name the shelf, e.g. A-1.';
+  if (!positiveInteger(values.capacity)) errors.capacity = 'Enter a whole number above 0.';
+  if (values.productId) {
+    if (values.productId === NEW_OPTION) {
+      if (!values.sku.trim()) errors.sku = 'Enter the SKU.';
+      if (!values.productName.trim()) errors.productName = 'Enter the product name.';
+    }
+    if (!positiveInteger(values.quantity)) errors.quantity = 'Enter a whole number above 0.';
+    if (!values.expirationDate) errors.expirationDate = 'Choose a date.';
+    else if (daysUntil(values.expirationDate) < 0) {
+      errors.expirationDate = 'The date cannot be in the past.';
+    }
+  }
+  return errors;
+}
+
 /** @param {Record<string, string>} errors */
 export const isValid = (errors) => Object.keys(errors).length === 0;

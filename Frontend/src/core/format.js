@@ -58,3 +58,13 @@ export function humanize(value) {
   const text = value.toLowerCase().replace(/_/g, ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/**
+ * Local calendar date as a backend `LocalDate` (`YYYY-MM-DD`), for date inputs.
+ * @param {Date} date
+ * @returns {string}
+ */
+export function toIsoDate(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

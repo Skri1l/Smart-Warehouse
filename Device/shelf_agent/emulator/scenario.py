@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -214,3 +214,28 @@ def _check_unique(shelves: Sequence[EmulatedShelf]) -> None:
             if value in seen:
                 raise ConfigError(f"duplicate shelf {attribute}: {value}")
             seen.add(value)
+
+
+def retarget_single_shelf(
+    scenario: Scenario, *, shelf_id: int | None = None, device_key: str | None = None
+) -> Scenario:
+    """Point the scenario's only shelf at another backend shelf and/or device key.
+
+    Lets a shelf created and a camera registered in the web UI be emulated
+    without editing the scenario file.
+
+    Raises:
+        ConfigError: The scenario has more than one shelf.
+    """
+    if len(scenario.shelves) != 1:
+        raise ConfigError(
+            "--shelf-id/--device-key need exactly one shelf: pick it with --only"
+        )
+    shelf = scenario.shelves[0]
+    identity = replace(
+        shelf.identity,
+        device_id=None,
+        shelf_id=shelf.identity.shelf_id if shelf_id is None else shelf_id,
+        device_key=device_key or shelf.identity.device_key,
+    )
+    return replace(scenario, shelves=(replace(shelf, identity=identity),))

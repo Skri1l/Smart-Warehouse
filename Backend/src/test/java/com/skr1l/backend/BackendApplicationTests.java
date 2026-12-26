@@ -12,7 +12,6 @@ import org.springframework.test.context.ActiveProfiles;
   "spring.datasource.password=",
   "spring.jpa.hibernate.ddl-auto=create-drop",
   "spring.liquibase.enabled=false",
-  "JWT_SECRET=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
   "vision.base-url=http://localhost:8000",
   "vision.image-directory=target/test-camera-images"
 })

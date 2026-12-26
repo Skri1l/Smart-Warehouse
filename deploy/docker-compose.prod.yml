@@ -2,12 +2,13 @@
 #
 # Started by deploy/scripts/deploy.sh, which exports every variable below:
 # non-secret values come from /opt/smart-warehouse/instance.env (written by CloudFormation),
-# DB_PASSWORD and JWT_SECRET are read from AWS Secrets Manager at deploy time and passed to
-# the containers as environment variables only; they are never written to disk or to git.
+# DB_PASSWORD, KEYCLOAK_ADMIN_PASSWORD and KEYCLOAK_CLIENT_SECRET are read from AWS Secrets
+# Manager at deploy time and passed to the containers as environment variables only; they are
+# never written to disk or to git.
 #
 # PostgreSQL is NOT part of this file: the database is Amazon RDS (managed service).
-# Only the "web" container publishes ports (80/443); backend and vision are reachable
-# only on the internal Docker network.
+# Only the "web" container publishes ports (80/443); backend, keycloak, kafka, vision and
+# planning are reachable only on the internal Docker network.
 
 name: smart-warehouse
 
@@ -34,6 +35,8 @@ services:
     depends_on:
       backend:
         condition: service_started
+      planning:
+        condition: service_started
     logging: *cloudwatch
     restart: unless-stopped
 
@@ -43,12 +46,16 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://${DB_HOST:?}:5432/${DB_NAME:?}?sslmode=require
       SPRING_DATASOURCE_USERNAME: ${DB_USER:?}
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?}
-      JWT_SECRET: ${JWT_SECRET:?}
+      # Keycloak on the internal network: JWKS, token endpoint and issuer (Documentation/KEYCLOAK.md).
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/smart-warehouse
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?}
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       # Behind Caddy: honour X-Forwarded-Proto/Host/Prefix (Swagger server URL = /api/v1).
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       VISION_BASE_URL: http://vision:8000
       VISION_IMAGE_DIRECTORY: /app/uploads/camera
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     volumes:
       - camera_images:/app/uploads
@@ -63,6 +70,72 @@ services:
     depends_on:
       vision:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    logging: *cloudwatch
+    restart: unless-stopped
+
+  keycloak:
+    # Identity provider. Not published: only the backend talks to it (login proxy, registration,
+    # JWKS), so the admin console is reachable only through an SSM port forward.
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start", "--import-realm"]
+    environment:
+      # Own database "keycloak" on the same RDS instance (deploy.sh creates it).
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://${DB_HOST:?}:5432/keycloak?sslmode=require
+      KC_DB_USERNAME: ${DB_USER:?}
+      KC_DB_PASSWORD: ${DB_PASSWORD:?}
+      # Fixed internal URL, so the token issuer equals KEYCLOAK_ISSUER_URI of the backend.
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      # Placeholder in the realm file (client smart-warehouse-backend).
+      KEYCLOAK_BACKEND_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=25
+    volumes:
+      # Production realm prepared by deploy.sh: no demo users, backend client only.
+      - /opt/smart-warehouse/keycloak/realm.json:/opt/keycloak/data/import/smart-warehouse-realm.json:ro
+    healthcheck:
+      # The image has no curl: ask the management port for /health/ready over bash /dev/tcp.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    mem_limit: 1g
+    logging: *cloudwatch
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xms32m -Xmx64m' /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list"]
+      interval: 30s
+      timeout: 20s
+      retries: 10
+      start_period: 60s
+    mem_limit: 512m
     logging: *cloudwatch
     restart: unless-stopped
 
@@ -78,7 +151,29 @@ services:
     logging: *cloudwatch
     restart: unless-stopped
 
+  planning:
+    # Purchase planning (Planning/README.md). Reached through Caddy at /planning-api/; it calls the
+    # backend with the signed-in user's own token, so it needs no credentials of its own.
+    image: ${REGISTRY:?}/smart-warehouse-planning:${TAG:?}
+    environment:
+      BACKEND_BASE_URL: http://backend:8080
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    healthcheck:
+      # The JRE image has no curl; an open port means Tomcat is up.
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8081' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    mem_limit: 384m
+    depends_on:
+      backend:
+        condition: service_started
+    logging: *cloudwatch
+    restart: unless-stopped
+
 volumes:
   caddy_data:
   caddy_config:
   camera_images:
+  kafka_data:

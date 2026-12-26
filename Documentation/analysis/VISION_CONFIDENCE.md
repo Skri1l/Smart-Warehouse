@@ -105,6 +105,10 @@ Of the 35 misses, 19 are occlusion and most of the rest are off by 1–3.
 
 ## Recommendation
 
+> The recommendation was not taken over: the review of uncertain counts was removed
+> from the scope, and the service returns the count only
+> ([RFC-0001, Outcome](../rfcs/0001-image-ingestion-and-recognition-pipeline.md#outcome)).
+
 - **Vision** adds the facts to the `/recognize` response, not only the count: mean
   and 10th percentile confidence, mean brightness, and a suggested verdict
   (`ok` / `retake`) with a reason (`low_confidence`, `too_dark`, `too_bright`).

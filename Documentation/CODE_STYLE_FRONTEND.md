@@ -14,7 +14,7 @@ npm test               # Vitest + React Testing Library
 npm run build          # production build into dist/
 ```
 
-> Until the backend implements `/api/v1` and authentication, `npm run dev` runs against a mock of the REST protocol (MSW, `src/mocks/`); see [Frontend/README.md](../Frontend/README.md#mocked-backend). `npm run dev:api` uses the real backend.
+> For work without a backend, `npm run dev` runs against a mock of the REST protocol (MSW, `src/mocks/`); see [Frontend/README.md](../Frontend/README.md#mocked-backend). `npm run dev:api` uses the real backend.
 
 ## Project structure
 

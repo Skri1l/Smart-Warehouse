@@ -47,7 +47,7 @@ python -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-No backend at hand? Start the mock server in one terminal. It implements the same device endpoints as the backend's Swagger (`/devices`, `/devices/{id}/heartbeat`, `/image-events`) and logs every event:
+No backend at hand? Start the mock server in one terminal. It implements the same device endpoints as the backend's Swagger (`/auth/login`, `/devices`, `/devices/{id}/heartbeat`, `/devices/{id}/images`, `/image-events`) and logs every event:
 
 ```bash
 python -m shelf_agent mock-server --port 8080
@@ -76,8 +76,9 @@ Useful flags:
 | Flag | Effect |
 |---|---|
 | `--auto [--interval 5]` | Every shelf sends on its own timer until its photos run out (unattended demo) |
-| `--base-url http://host:8080` | Point at another backend (e.g. the cloud deployment) without editing the scenario |
+| `--base-url http://host:8080` | Point at another backend (e.g. the cloud deployment, `https://<host>/api/v1`) without editing the scenario |
 | `--only A2 B1` | Emulate a subset of shelves |
+| `--shelf-id N --device-key KEY` | Retarget the single emulated shelf, e.g. to a shelf and camera created in the web UI |
 | `--no-register` | Fail on unknown device keys instead of creating them with `POST /devices` |
 | `--reset-outbox` | Drop frames left undelivered by a previous run |
 | `--webcam [N]` | Every shelf photographs with webcam N (default 0) instead of replaying its frames |
@@ -87,14 +88,19 @@ Useful flags:
 ### Against the real backend
 
 1. Start the backend (`Backend/`, see the root README). Swagger UI is at `http://localhost:8080/swagger-ui.html`.
-2. Create the warehouse structure the scenario refers to: `POST /warehouses`, `POST /racks/warehouse/{warehouseId}`, then `POST /shelves`. Every `shelf_id` in the scenario must exist. A shelf can hold only one device.
-3. Run the scenario. Devices are registered automatically on first start:
+2. Create the demo data from the repository root with `python3 scripts/seed_backend.py`, or create the warehouse structure the scenario refers to by hand: `POST /warehouses`, `POST /racks/warehouse/{warehouseId}`, then `POST /shelves`. Every `shelf_id` in the scenario must exist. A shelf can hold only one device.
+3. Run the scenario as a user of the company, locally for example `admin`. Devices are registered automatically on first start:
 
 ```bash
+export SW_USERNAME=admin SW_PASSWORD=admin
 python -m shelf_agent emulate --scenario scenarios/demo/scenario.toml
 ```
 
 4. Check the result in Swagger: `GET /devices`, then `GET /image-events/device/{deviceId}`.
+
+### Sign-in
+
+Every backend endpoint except `/auth/*` needs a user's access token. `BackendClient` sends `Authorization: Bearer` when the environment has `SW_USERNAME` + `SW_PASSWORD` (it calls `POST /auth/login` and signs in again on `401`) or a ready `SW_ACCESS_TOKEN`. Both `emulate` and `run` read them; see [USER_GUIDE.md §4.6](USER_GUIDE.md#46-against-the-cloud-aws-or-any-backend-behind-keycloak).
 
 ### Live webcam
 
@@ -111,7 +117,7 @@ python -m shelf_agent -v run --config config/webcam.toml
 
 ### The demo photos
 
-`scenarios/demo` holds the 25 labelled Coca-Cola photos. `labels.csv` (`file,sku,count`) is the ground truth and is shared with the ML accuracy tests ([ADR-0010](../Documentation/adr/0010-labelled-test-images-shared-by-emulator-and-ml.md)). The files are named `1.jpg … 25.jpg`, so the scenario lists them explicitly: a glob would sort them as text (`1, 10, 11, …, 2`). To add photos, see [images/README.md](scenarios/demo/images/README.md).
+`scenarios/demo` holds the 47 labelled photos: 25 of Coca-Cola cans (`1.jpg … 25.jpg`, shelf A2) and 22 of toilet paper rolls (`26.jpg … 47.jpg`, shelf A4). `labels.csv` (`file,sku,count`) is the ground truth and is shared with the ML accuracy tests ([ADR-0010](../Documentation/adr/0010-labelled-test-images-shared-by-emulator-and-ml.md)). The scenario lists the files explicitly: a glob would sort them as text (`1, 10, 11, …, 2`). To add photos, see [images/README.md](scenarios/demo/images/README.md).
 
 ### Scenario format
 
@@ -161,7 +167,7 @@ Content-Type: application/json
 ```
 
 - Response `201` with the new `ImageEvent` id as the body.
-- `imagePath` is where the image is stored on the sending machine: the scenario file for the emulator, `[camera] capture_dir` on the Pi. **The backend has no image upload yet**, so the image bytes do not reach the server. Recognition can only read the image if it runs where that path exists (e.g. backend, ML and emulator on the demo laptop).
+- `imagePath` is where the image is stored on the sending machine: the scenario file for the emulator, `[camera] capture_dir` on the Pi. This protocol only records an event: the image bytes do not reach the server, and no recognition is started. Use `device-images` (below) to count the goods and update the stock.
 - `capturedAt` is a `LocalDateTime`, sent without a zone in `timestamp_zone` (`local` by default, the same clock the backend uses for `receivedAt`).
 
 **Heartbeat:** `PATCH /devices/{id}/heartbeat` every `heartbeat_interval_s` (204).
@@ -176,11 +182,12 @@ Content-Type: application/json
 POST /devices/1/images?capturedAt=2026-10-08T19:56:34.239
 Content-Type: multipart/form-data   (part "file" = the image)
 
-200 {"imageEventId": 5, "recognitionResultId": 5, "shelfId": 2,
-     "previousQuantity": 13, "quantity": 12, "quantityDelta": -1}
+202 5        (ID of the image event)
 ```
 
-The backend forwards the image to the Vision service (`POST /recognize`) and sets the shelf's single `ShelfStock.quantity` to the count. Recognition takes several seconds on CPU and the backend waits up to 180 s for Vision, so the demo sets `timeout_s = 210`: longer than the backend, so the agent never disconnects before the backend answers. Errors: `502` if Vision fails or times out (retried, the frame stays queued); `409` for an inactive device, a shelf without exactly one stock record, or a frame captured no later than the last processed one (dropped, since resending cannot fix it). The mock server reproduces the `502` (`--vision-failures N`) and the inactive/stale `409`s. With `--vision-url http://127.0.0.1:8000` it also forwards each photo to a running Vision service and returns its count as `quantity`, so the emulator prints `recognised xN` without the backend.
+The backend saves the image, answers `202` and processes it in the background through Kafka: it sends the image to the Vision service (`POST /recognize`) and sets the shelf's single `ShelfStock.quantity` to the count. The answer therefore has no quantity; follow the result with `GET /image-events/{id}` (`processingStatus`). A Vision failure, an inactive device, a shelf without exactly one stock record, or a frame captured no later than the last processed one no longer reaches the agent as `502` or `409`: the stock stays unchanged and the reason is in the backend log.
+
+The mock server still reproduces the earlier synchronous protocol: `200` with the quantity, `502` (`--vision-failures N`) and the inactive/stale `409`s. With `--vision-url http://127.0.0.1:8000` it also forwards each photo to a running Vision service and returns its count as `quantity`, so the emulator prints `recognised xN` without the backend.
 
 `protocol = "multipart"` switches to the RFC-0001 upload of the image itself (`POST /api/v1/device-events/images`, `X-Device-Key` header, `clientEventId`, UTC `capturedAt`). The mock server supports it; the backend does not yet.
 

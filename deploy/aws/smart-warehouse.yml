@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Smart Warehouse - hosted stack (ADR-0011, ADR-0013). One EC2 instance running the
-  Docker Compose stack (Caddy + web UI, backend, vision) behind an Elastic IP, Amazon RDS
+  Docker Compose stack (Caddy + web UI, backend, Keycloak, Kafka, vision, Planning) behind an Elastic IP, Amazon RDS
   PostgreSQL, S3 for backups, ECR for images, Secrets Manager for secrets, CloudWatch Logs,
   and an IAM role that GitHub Actions assumes through OIDC to build and deploy.
   Deleting the stack deletes every resource it created (empty the backup bucket first).
@@ -149,19 +149,27 @@ Resources:
   DbPasswordSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Name: smart-warehouse/prod/db-password
       Description: Master password of the RDS database (generated, never in git).
       GenerateSecretString:
         PasswordLength: 32
         ExcludePunctuation: true
 
-  JwtSecret:
+  # Keycloak (identity provider, Documentation/KEYCLOAK.md). deploy.sh reads their ARNs from
+  # instance.env or, on an instance created before they existed, finds them by name prefix.
+  KeycloakAdminSecret:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Name: smart-warehouse/prod/jwt-secret
-      Description: JWT signing key. 64 alphanumeric characters = valid Base64 of 48 bytes (SecurityConfig needs >= 32).
+      Description: Password of the Keycloak bootstrap admin (user admin). The admin console is not public.
       GenerateSecretString:
-        PasswordLength: 64
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  KeycloakClientSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Secret of the Keycloak client smart-warehouse-backend (login proxy and registration).
+      GenerateSecretString:
+        PasswordLength: 48
         ExcludePunctuation: true
 
   # ---------------------------------------------------------------- database (managed)
@@ -263,6 +271,22 @@ Resources:
              "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
              "action":{"type":"expire"}}]}
 
+  PlanningRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: smart-warehouse-planning
+      EmptyOnDelete: true
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[
+            {"rulePriority":1,"description":"drop untagged layers after 1 day",
+             "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
+             "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"keep the 10 most recent images",
+             "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+             "action":{"type":"expire"}}]}
+
   LogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -291,7 +315,11 @@ Resources:
               - Sid: ReadOwnSecrets
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
-                Resource: [!Ref DbPasswordSecret, !Ref JwtSecret]
+                Resource: [!Ref DbPasswordSecret, !Ref KeycloakAdminSecret, !Ref KeycloakClientSecret]
+              - Sid: FindKeycloakSecrets
+                Effect: Allow
+                Action: secretsmanager:ListSecrets # metadata only; this action has no resource scope
+                Resource: "*"
               - Sid: WriteBackups
                 Effect: Allow
                 Action: [s3:PutObject, s3:GetObject, s3:ListBucket]
@@ -306,7 +334,10 @@ Resources:
     Properties:
       Roles: [!Ref InstanceRole]
 
-  AppInstance:
+  # Application host. If the instance is ever lost (for example, its root volume is removed),
+  # renaming this logical ID and updating the stack creates a fresh instance and moves the
+  # Elastic IP to it, so the public URL stays the same.
+  AppHost:
     Type: AWS::EC2::Instance
     DependsOn: DefaultRoute
     Properties:
@@ -346,7 +377,8 @@ Resources:
           DB_NAME=smart_warehouse
           DB_USER=smart_warehouse
           DB_PASSWORD_SECRET_ARN=${DbPasswordSecret}
-          JWT_SECRET_ARN=${JwtSecret}
+          KEYCLOAK_ADMIN_SECRET_ARN=${KeycloakAdminSecret}
+          KEYCLOAK_CLIENT_SECRET_ARN=${KeycloakClientSecret}
           BACKUP_BUCKET=${BackupBucket}
           LOG_GROUP=${LogGroup}
           APP_DOMAIN=${AppDomain}
@@ -355,10 +387,11 @@ Resources:
           sed -i 's/^ *//' /opt/smart-warehouse/instance.env
           chmod 600 /opt/smart-warehouse/instance.env
 
-          # Only deploy/ is checked out; the workflow moves it to the deployed commit.
+          # Only deploy/ and the Keycloak realm are checked out; the workflow moves them to the
+          # deployed commit.
           git clone --depth 1 --filter=blob:none --sparse \
             https://github.com/${GitHubRepository}.git /opt/smart-warehouse/repo
-          git -C /opt/smart-warehouse/repo sparse-checkout set deploy
+          git -C /opt/smart-warehouse/repo sparse-checkout set deploy Backend/keycloak
 
           cat > /etc/systemd/system/smart-warehouse-backup.service <<'EOF'
           [Unit]
@@ -386,7 +419,7 @@ Resources:
     DependsOn: GatewayAttachment
     Properties:
       Domain: vpc
-      InstanceId: !Ref AppInstance
+      InstanceId: !Ref AppHost
       Tags: [{ Key: Name, Value: smart-warehouse }]
 
   # Restarts the instance on new hardware if the underlying host fails.
@@ -396,7 +429,7 @@ Resources:
       AlarmDescription: Recover the Smart Warehouse instance when the AWS system status check fails
       Namespace: AWS/EC2
       MetricName: StatusCheckFailed_System
-      Dimensions: [{ Name: InstanceId, Value: !Ref AppInstance }]
+      Dimensions: [{ Name: InstanceId, Value: !Ref AppHost }]
       Statistic: Maximum
       Period: 60
       EvaluationPeriods: 2
@@ -468,11 +501,12 @@ Resources:
                   - !GetAtt BackendRepository.Arn
                   - !GetAtt VisionRepository.Arn
                   - !GetAtt WebRepository.Arn
+                  - !GetAtt PlanningRepository.Arn
               - Sid: RunDeployOnInstance
                 Effect: Allow
                 Action: ssm:SendCommand
                 Resource:
-                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppInstance}
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppHost}
                   - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
               - Sid: ReadDeployResult
                 Effect: Allow
@@ -503,7 +537,7 @@ Outputs:
     Value: !Ref ElasticIp
   InstanceId:
     Description: GitHub variable AWS_INSTANCE_ID
-    Value: !Ref AppInstance
+    Value: !Ref AppHost
   DeployRoleArn:
     Description: GitHub variable AWS_DEPLOY_ROLE_ARN
     Value: !GetAtt DeployRole.Arn

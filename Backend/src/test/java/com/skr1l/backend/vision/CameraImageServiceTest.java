@@ -2,8 +2,8 @@ package com.skr1l.backend.vision;
 
 import com.skr1l.backend.device.repository.DeviceRepository;
 import com.skr1l.backend.exception.deviceExceptions.DeviceIsNotFoundException;
-import com.skr1l.backend.vision.dto.CameraImageResponseDto;
-import com.skr1l.backend.vision.dto.VisionResponseDto;
+import com.skr1l.backend.imageEvent.dto.ImageEventRequestDto;
+import com.skr1l.backend.imageEvent.service.ImageEventService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,7 +13,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.util.unit.DataSize;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -30,16 +29,13 @@ import static org.mockito.Mockito.*;
 class CameraImageServiceTest {
 
   private static final Long DEVICE_ID = 1L;
-  private static final int DETECTED_COUNT = 15;
+  private static final Long IMAGE_EVENT_ID = 10L;
 
   private static final LocalDateTime CAPTURED_AT =
     LocalDateTime.of(2026, 10, 15, 12, 0);
 
   @Mock
-  private VisionClient visionClient;
-
-  @Mock
-  private CameraStockService cameraStockService;
+  private ImageEventService imageEventService;
 
   @Mock
   private DeviceRepository deviceRepository;
@@ -56,11 +52,9 @@ class CameraImageServiceTest {
     imageDirectory = tempDirectory.resolve("images");
 
     service = new CameraImageService(
-      visionClient,
-      cameraStockService,
       deviceRepository,
       imageDirectory.toString(),
-      DataSize.ofMegabytes(5)
+      imageEventService
     );
 
     file = new MockMultipartFile(
@@ -72,65 +66,51 @@ class CameraImageServiceTest {
   }
 
   @Test
-  void process_shouldSaveImageAndReturnStockServiceResponse()
+  void process_shouldSaveImageAndReturnEventId()
     throws IOException {
 
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(true);
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
 
-    VisionResponseDto visionResponse = mock(VisionResponseDto.class);
-    when(visionResponse.count()).thenReturn(DETECTED_COUNT);
-    when(visionClient.recognize(file)).thenReturn(visionResponse);
+    when(imageEventService.createCameraImageEvent(
+      any(ImageEventRequestDto.class)
+    )).thenReturn(IMAGE_EVENT_ID);
 
-    CameraImageResponseDto expected =
-      mock(CameraImageResponseDto.class);
-
-    when(cameraStockService.apply(
-      eq(DEVICE_ID),
-      eq(CAPTURED_AT),
-      any(LocalDateTime.class),
-      anyString(),
-      eq(DETECTED_COUNT)
-    )).thenReturn(expected);
-
-    LocalDateTime before = LocalDateTime.now();
-
-    CameraImageResponseDto actual =
-      service.process(DEVICE_ID, CAPTURED_AT, file);
-
-    LocalDateTime after = LocalDateTime.now();
-
-    ArgumentCaptor<String> pathCaptor =
-      ArgumentCaptor.forClass(String.class);
-
-    ArgumentCaptor<LocalDateTime> receivedAtCaptor =
-      ArgumentCaptor.forClass(LocalDateTime.class);
-
-    verify(cameraStockService).apply(
-      eq(DEVICE_ID),
-      eq(CAPTURED_AT),
-      receivedAtCaptor.capture(),
-      pathCaptor.capture(),
-      eq(DETECTED_COUNT)
+    Long actual = service.process(
+      DEVICE_ID, CAPTURED_AT, file
     );
 
-    Path savedImage = Path.of(pathCaptor.getValue());
+    ArgumentCaptor<ImageEventRequestDto> dtoCaptor =
+      ArgumentCaptor.forClass(ImageEventRequestDto.class);
 
-    assertSame(expected, actual);
+    verify(imageEventService)
+      .createCameraImageEvent(dtoCaptor.capture());
+
+    ImageEventRequestDto dto = dtoCaptor.getValue();
+
+    Path savedImage = Path.of(dto.imagePath());
+
+    assertEquals(IMAGE_EVENT_ID, actual);
+    assertEquals(DEVICE_ID, dto.deviceId());
+    assertEquals(CAPTURED_AT, dto.capturedAt());
     assertEquals(imageDirectory, savedImage.getParent());
-    assertTrue(savedImage.getFileName().toString().endsWith(".image"));
-    assertArrayEquals(file.getBytes(), Files.readAllBytes(savedImage));
 
-    LocalDateTime receivedAt = receivedAtCaptor.getValue();
-    assertFalse(receivedAt.isBefore(before));
-    assertFalse(receivedAt.isAfter(after));
+    assertTrue(
+      savedImage.getFileName().toString().endsWith(".image")
+    );
 
-    verify(visionClient).recognize(file);
+    assertArrayEquals(
+      file.getBytes(),
+      Files.readAllBytes(savedImage)
+    );
+
     assertImageCount(1);
   }
 
   @Test
   void process_shouldThrowWhenDeviceDoesNotExist() {
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(false);
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(false);
 
     DeviceIsNotFoundException exception = assertThrows(
       DeviceIsNotFoundException.class,
@@ -142,13 +122,14 @@ class CameraImageServiceTest {
       exception.getMessage()
     );
 
-    verifyNoInteractions(visionClient, cameraStockService);
+    verifyNoInteractions(imageEventService);
     assertFalse(Files.exists(imageDirectory));
   }
 
   @Test
   void process_shouldRejectEmptyImage() {
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(true);
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
 
     MockMultipartFile emptyFile = new MockMultipartFile(
       "file",
@@ -159,13 +140,19 @@ class CameraImageServiceTest {
 
     ResponseStatusException exception = assertThrows(
       ResponseStatusException.class,
-      () -> service.process(DEVICE_ID, CAPTURED_AT, emptyFile)
+      () -> service.process(
+        DEVICE_ID, CAPTURED_AT, emptyFile
+      )
     );
 
-    assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+    assertEquals(
+      HttpStatus.BAD_REQUEST,
+      exception.getStatusCode()
+    );
+
     assertEquals("Image is empty", exception.getReason());
 
-    verifyNoInteractions(visionClient, cameraStockService);
+    verifyNoInteractions(imageEventService);
     assertFalse(Files.exists(imageDirectory));
   }
 
@@ -173,27 +160,37 @@ class CameraImageServiceTest {
   void process_shouldReturnInternalServerErrorWhenReadingFails()
     throws IOException {
 
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(true);
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
 
     MultipartFile brokenFile = mock(MultipartFile.class);
-    IOException failure = new IOException("Cannot read image");
+
+    IOException failure =
+      new IOException("Cannot read image");
 
     when(brokenFile.isEmpty()).thenReturn(false);
     when(brokenFile.getInputStream()).thenThrow(failure);
 
     ResponseStatusException exception = assertThrows(
       ResponseStatusException.class,
-      () -> service.process(DEVICE_ID, CAPTURED_AT, brokenFile)
+      () -> service.process(
+        DEVICE_ID, CAPTURED_AT, brokenFile
+      )
     );
 
     assertEquals(
       HttpStatus.INTERNAL_SERVER_ERROR,
       exception.getStatusCode()
     );
-    assertEquals("Cannot save camera image", exception.getReason());
+
+    assertEquals(
+      "Cannot save camera image",
+      exception.getReason()
+    );
+
     assertSame(failure, exception.getCause());
 
-    verifyNoInteractions(visionClient, cameraStockService);
+    verifyNoInteractions(imageEventService);
     assertImageCount(0);
   }
 
@@ -201,7 +198,8 @@ class CameraImageServiceTest {
   void process_shouldReturnInternalServerErrorWhenDirectoryCannotBeCreated()
     throws IOException {
 
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(true);
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
 
     Files.writeString(imageDirectory, "blocking file");
 
@@ -214,50 +212,37 @@ class CameraImageServiceTest {
       HttpStatus.INTERNAL_SERVER_ERROR,
       exception.getStatusCode()
     );
-    assertEquals("Cannot save camera image", exception.getReason());
-    assertInstanceOf(IOException.class, exception.getCause());
 
-    assertEquals("blocking file", Files.readString(imageDirectory));
-    verifyNoInteractions(visionClient, cameraStockService);
-  }
-
-  @Test
-  void process_shouldDeleteImageWhenRecognitionFails() throws IOException {
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(true);
-
-    RuntimeException failure =
-      new RuntimeException("Vision service unavailable");
-
-    when(visionClient.recognize(file)).thenThrow(failure);
-
-    RuntimeException exception = assertThrows(
-      RuntimeException.class,
-      () -> service.process(DEVICE_ID, CAPTURED_AT, file)
+    assertEquals(
+      "Cannot save camera image",
+      exception.getReason()
     );
 
-    assertSame(failure, exception);
-    verify(visionClient).recognize(file);
-    verifyNoInteractions(cameraStockService);
-    assertImageCount(0);
+    assertInstanceOf(
+      IOException.class,
+      exception.getCause()
+    );
+
+    assertEquals(
+      "blocking file",
+      Files.readString(imageDirectory)
+    );
+
+    verifyNoInteractions(imageEventService);
   }
 
   @Test
-  void process_shouldDeleteImageWhenStockUpdateFails() throws IOException {
-    when(deviceRepository.existsById(DEVICE_ID)).thenReturn(true);
+  void process_shouldDeleteImageWhenEventCreationFails()
+    throws IOException {
 
-    VisionResponseDto visionResponse = mock(VisionResponseDto.class);
-    when(visionResponse.count()).thenReturn(DETECTED_COUNT);
-    when(visionClient.recognize(file)).thenReturn(visionResponse);
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
 
     RuntimeException failure =
-      new RuntimeException("Stock update failed");
+      new RuntimeException("Image event creation failed");
 
-    when(cameraStockService.apply(
-      eq(DEVICE_ID),
-      eq(CAPTURED_AT),
-      any(LocalDateTime.class),
-      anyString(),
-      eq(DETECTED_COUNT)
+    when(imageEventService.createCameraImageEvent(
+      any(ImageEventRequestDto.class)
     )).thenThrow(failure);
 
     RuntimeException exception = assertThrows(
@@ -267,21 +252,44 @@ class CameraImageServiceTest {
 
     assertSame(failure, exception);
 
-    verify(visionClient).recognize(file);
-    verify(cameraStockService).apply(
-      eq(DEVICE_ID),
-      eq(CAPTURED_AT),
-      any(LocalDateTime.class),
-      anyString(),
-      eq(DETECTED_COUNT)
-    );
+    verify(imageEventService)
+      .createCameraImageEvent(any(ImageEventRequestDto.class));
 
     assertImageCount(0);
   }
 
-  private void assertImageCount(long expected) throws IOException {
+  private void assertImageCount(long expected)
+    throws IOException {
+
     try (var images = Files.list(imageDirectory)) {
       assertEquals(expected, images.count());
     }
+  }
+
+  @Test
+  void process_shouldKeepOriginalErrorWhenImageCannotBeDeleted() {
+    when(deviceRepository.existsById(DEVICE_ID))
+      .thenReturn(true);
+
+    RuntimeException failure =
+      new RuntimeException("Image event creation failed");
+
+    when(imageEventService.createCameraImageEvent(
+      any(ImageEventRequestDto.class)
+    )).thenAnswer(invocation -> {
+      ImageEventRequestDto dto = invocation.getArgument(0);
+      Path image = Path.of(dto.imagePath());
+      Files.delete(image);
+      Files.createDirectory(image);
+      Files.writeString(image.resolve("content"), "not empty");
+      throw failure;
+    });
+
+    RuntimeException exception = assertThrows(
+      RuntimeException.class,
+      () -> service.process(DEVICE_ID, CAPTURED_AT, file)
+    );
+
+    assertSame(failure, exception);
   }
 }

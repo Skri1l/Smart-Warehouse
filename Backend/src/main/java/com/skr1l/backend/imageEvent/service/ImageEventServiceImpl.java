@@ -12,9 +12,12 @@ import com.skr1l.backend.imageEvent.repository.ImageEventRepository;
 import com.skr1l.backend.logging.AppLogger;
 import com.skr1l.backend.logging.LoggerFactory;
 import com.skr1l.backend.shelf.Shelf;
+import com.skr1l.backend.vision.kafka.dto.ImageEventMessage;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -23,175 +26,194 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class ImageEventServiceImpl implements ImageEventService {
 
-    private static final AppLogger log = LoggerFactory.getLogger(ImageEventServiceImpl.class);
+  private static final AppLogger log =
+    LoggerFactory.getLogger(ImageEventServiceImpl.class);
 
-    private final ImageEventRepository imageEventRepository;
+  private final ImageEventRepository imageEventRepository;
+  private final DeviceRepository deviceRepository;
+  private final ApplicationEventPublisher applicationEventPublisher;
 
-    private final DeviceRepository deviceRepository;
+  @Override
+  @Transactional
+  public Long createImageEvent(ImageEventRequestDto dto) {
+    log.info("createImageEvent");
 
-    @Override
-    @Transactional
-    public Long createImageEvent(ImageEventRequestDto dto) {
-        log.info("createImageEvent");
+    return saveImageEvent(dto).getId();
+  }
 
-        Objects.requireNonNull(dto, "dto is null");
+  @Override
+  @Transactional
+  public Long createCameraImageEvent(ImageEventRequestDto dto) {
+    log.info("createCameraImageEvent");
 
-        Device device = getDeviceEntityById(dto.deviceId());
+    ImageEvent event = saveImageEvent(dto);
 
-        Shelf shelf = device.getShelf();
+    ImageEventMessage message = new ImageEventMessage(
+      event.getId(),
+      event.getShelf().getId(),
+      event.getCompanyAlias()
+    );
 
-        ImageEvent imageEvent = new ImageEvent();
+    applicationEventPublisher.publishEvent(message);
 
-        imageEvent.setDevice(device);
-        imageEvent.setShelf(shelf);
-        imageEvent.setImagePath(dto.imagePath());
-        imageEvent.setCapturedAt(dto.capturedAt());
-        imageEvent.setReceivedAt(LocalDateTime.now());
-        imageEvent.setImageProcessingStatus(ImageProcessingStatus.RECEIVED);
+    return event.getId();
+  }
 
-        imageEventRepository.save(imageEvent);
+  @Override
+  public ImageEventResponseDto getImageEventById(Long id) {
+    log.info("getImageEventById");
 
-        return imageEvent.getId();
-    }
+    Objects.requireNonNull(id, "id is null");
 
-    @Override
-    public ImageEventResponseDto getImageEventById(Long id) {
-        log.info("getImageEventById");
+    return toResponseDto(getImageEventEntityById(id));
+  }
 
-        Objects.requireNonNull(id, "id is null");
+  @Override
+  public List<ImageEventResponseDto> getAllImageEvents() {
+    log.info("getAllImageEvents");
 
-        return toResponseDto(getImageEventEntityById(id));
-    }
+    return imageEventRepository.findAll()
+      .stream()
+      .map(this::toResponseDto)
+      .toList();
+  }
 
-    @Override
-    public List<ImageEventResponseDto> getAllImageEvents() {
-        log.info("getAllImageEvents");
+  @Override
+  public List<ImageEventResponseDto> getImageEventsByDeviceId(Long deviceId) {
+    log.info("getImageEventsByDeviceId");
 
-        return imageEventRepository.findAll()
-                .stream()
-                .map(this::toResponseDto)
-                .toList();
-    }
+    Objects.requireNonNull(deviceId, "deviceId is null");
 
-    @Override
-    public List<ImageEventResponseDto>
-    getImageEventsByDeviceId(Long deviceId) {
-        log.info("getImageEventsByDeviceId");
+    return imageEventRepository.findByDeviceId(deviceId)
+      .stream()
+      .map(this::toResponseDto)
+      .toList();
+  }
 
-        Objects.requireNonNull(deviceId, "deviceId is null");
+  @Override
+  public List<ImageEventResponseDto> getImageEventsByShelfId(Long shelfId) {
+    log.info("getImageEventsByShelfId");
 
-        return imageEventRepository
-                .findByDeviceId(deviceId)
-                .stream()
-                .map(this::toResponseDto)
-                .toList();
-    }
+    Objects.requireNonNull(shelfId, "shelfId is null");
 
-    @Override
-    public List<ImageEventResponseDto>
-    getImageEventsByShelfId(Long shelfId) {
-        log.info("getImageEventsByShelfId");
+    return imageEventRepository.findByShelfId(shelfId)
+      .stream()
+      .map(this::toResponseDto)
+      .toList();
+  }
 
-        Objects.requireNonNull(shelfId, "shelfId is null");
+  @Override
+  public List<ImageEventResponseDto> getImageEventsByStatus(
+    ImageProcessingStatus status) {
+    log.info("getImageEventsByStatus");
 
-        return imageEventRepository
-                .findByShelfId(shelfId)
-                .stream()
-                .map(this::toResponseDto)
-                .toList();
-    }
+    Objects.requireNonNull(status, "status is null");
 
-    @Override
-    public List<ImageEventResponseDto>
-    getImageEventsByStatus(ImageProcessingStatus status) {
-        log.info("getImageEventsByStatus");
+    return imageEventRepository.findByImageProcessingStatus(status)
+      .stream()
+      .map(this::toResponseDto)
+      .toList();
+  }
 
-        Objects.requireNonNull(status, "status is null");
+  @Override
+  public List<ImageEventResponseDto> getImageEventsByDateRange(
+    LocalDateTime from, LocalDateTime to) {
+    log.info("getImageEventsByDateRange");
 
-        return imageEventRepository
-                .findByImageProcessingStatus(status)
-                .stream()
-                .map(this::toResponseDto)
-                .toList();
-    }
+    Objects.requireNonNull(from, "from is null");
+    Objects.requireNonNull(to, "to is null");
 
-    @Override
-    public List<ImageEventResponseDto>
-    getImageEventsByDateRange(LocalDateTime from, LocalDateTime to) {
-        log.info("getImageEventsByDateRange");
+    return imageEventRepository.findByCapturedAtBetween(from, to)
+      .stream()
+      .map(this::toResponseDto)
+      .toList();
+  }
 
-        Objects.requireNonNull(from, "from is null");
+  @Override
+  @Transactional
+  public void markAsProcessing(Long id) {
+    log.info("markAsProcessing");
 
-        Objects.requireNonNull(to, "to is null");
+    ImageEvent imageEvent = getImageEventEntityById(id);
 
-        return imageEventRepository
-                .findByCapturedAtBetween(from, to)
-                .stream()
-                .map(this::toResponseDto)
-                .toList();
-    }
+    imageEvent.setImageProcessingStatus(
+      ImageProcessingStatus.PROCESSING);
+  }
 
-    @Override
-    @Transactional
-    public void markAsProcessing(Long id) {
-        log.info("markAsProcessing");
+  @Override
+  @Transactional
+  public void markAsProcessed(Long id) {
+    log.info("markAsProcessed");
 
-        ImageEvent imageEvent = getImageEventEntityById(id);
+    ImageEvent imageEvent = getImageEventEntityById(id);
 
-        imageEvent.setImageProcessingStatus(ImageProcessingStatus.PROCESSING);
-    }
+    imageEvent.setImageProcessingStatus(
+      ImageProcessingStatus.PROCESSED);
+  }
 
-    @Override
-    @Transactional
-    public void markAsProcessed(Long id) {
-        log.info("markAsProcessed");
+  @Override
+  @Transactional
+  public void markAsFailed(Long id) {
+    log.info("markAsFailed");
 
-        ImageEvent imageEvent = getImageEventEntityById(id);
+    ImageEvent imageEvent = getImageEventEntityById(id);
 
-        imageEvent.setImageProcessingStatus(ImageProcessingStatus.PROCESSED);
-    }
+    imageEvent.setImageProcessingStatus(
+      ImageProcessingStatus.FAILED);
+  }
 
-    @Override
-    @Transactional
-    public void markAsFailed(Long id) {
-        log.info("markAsFailed");
+  @Override
+  @Transactional
+  public void deleteImageEvent(Long id) {
+    log.info("deleteImageEvent");
 
-        ImageEvent imageEvent = getImageEventEntityById(id);
+    ImageEvent imageEvent = getImageEventEntityById(id);
 
-        imageEvent.setImageProcessingStatus(ImageProcessingStatus.FAILED);
-    }
+    imageEventRepository.delete(imageEvent);
+  }
 
-    @Override
-    @Transactional
-    public void deleteImageEvent(Long id) {
-        log.info("deleteImageEvent");
+  private ImageEvent saveImageEvent(ImageEventRequestDto dto) {
+    Objects.requireNonNull(dto, "dto is null");
 
-        ImageEvent imageEvent = getImageEventEntityById(id);
+    Device device = getDeviceEntityById(dto.deviceId());
+    Shelf shelf = device.getShelf();
 
-        imageEventRepository.delete(imageEvent);
-    }
+    ImageEvent imageEvent = new ImageEvent();
 
-    private ImageEvent getImageEventEntityById(Long id) {
-        Objects.requireNonNull(id, "id is null");
+    imageEvent.setDevice(device);
+    imageEvent.setShelf(shelf);
+    imageEvent.setImagePath(dto.imagePath());
+    imageEvent.setCapturedAt(dto.capturedAt());
+    imageEvent.setReceivedAt(LocalDateTime.now());
+    imageEvent.setImageProcessingStatus(
+      ImageProcessingStatus.RECEIVED);
 
-        return imageEventRepository.findById(id).orElseThrow(() ->
-                new ImageEventIsNotFoundException("Image event with id " + id + " is not found"));
-    }
+    return imageEventRepository.save(imageEvent);
+  }
 
-    private Device getDeviceEntityById(Long id) {
-        return deviceRepository.findById(id).orElseThrow(() ->
-                new DeviceIsNotFoundException("Device with id " + id + " is not found"));
-    }
+  private ImageEvent getImageEventEntityById(Long id) {
+    Objects.requireNonNull(id, "id is null");
 
-    private ImageEventResponseDto toResponseDto(ImageEvent imageEvent) {
+    return imageEventRepository.findById(id)
+      .orElseThrow(() -> new ImageEventIsNotFoundException(
+        "Image event with id " + id + " is not found"));
+  }
 
-        return new ImageEventResponseDto(
-                imageEvent.getId(),
-                imageEvent.getDevice().getId(),
-                imageEvent.getShelf().getId(),
-                imageEvent.getImagePath(),
-                imageEvent.getCapturedAt(),
-                imageEvent.getReceivedAt(),
-                imageEvent.getImageProcessingStatus());
-    }
+  private Device getDeviceEntityById(Long id) {
+    return deviceRepository.findById(id)
+      .orElseThrow(() -> new DeviceIsNotFoundException(
+        "Device with id " + id + " is not found"));
+  }
+
+  private ImageEventResponseDto toResponseDto(ImageEvent imageEvent) {
+    return new ImageEventResponseDto(
+      imageEvent.getId(),
+      imageEvent.getDevice().getId(),
+      imageEvent.getShelf().getId(),
+      imageEvent.getImagePath(),
+      imageEvent.getCapturedAt(),
+      imageEvent.getReceivedAt(),
+      imageEvent.getImageProcessingStatus()
+    );
+  }
 }

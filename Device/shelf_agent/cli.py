@@ -16,7 +16,7 @@ from pathlib import Path
 
 from shelf_agent import __version__
 from shelf_agent.camera.base import CameraError
-from shelf_agent.config import ConfigError, load_device_config
+from shelf_agent.config import ConfigError, Credentials, load_device_config
 from shelf_agent.registration import RegistrationError
 from shelf_agent.transport.client import BackendError
 
@@ -96,6 +96,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="fail instead of creating missing devices with POST /devices",
     )
     emulate.add_argument(
+        "--shelf-id",
+        type=int,
+        metavar="ID",
+        help="put the (only) emulated shelf on this backend shelf, e.g. one created "
+        "in the web UI; combine with --only for a multi-shelf scenario",
+    )
+    emulate.add_argument(
+        "--device-key",
+        metavar="KEY",
+        help="device key of the (only) emulated shelf, e.g. registered in the web UI",
+    )
+    emulate.add_argument(
         "--reset-outbox",
         action="store_true",
         help="drop frames left undelivered by a previous run",
@@ -139,7 +151,7 @@ def _cmd_emulate(args: argparse.Namespace) -> int:
     import shutil
 
     from shelf_agent.emulator.runner import Emulator
-    from shelf_agent.emulator.scenario import load_scenario
+    from shelf_agent.emulator.scenario import load_scenario, retarget_single_shelf
 
     scenario = load_scenario(args.scenario)
     if args.base_url:
@@ -151,6 +163,10 @@ def _cmd_emulate(args: argparse.Namespace) -> int:
             raise ConfigError(f"unknown shelf(s): {sorted(unknown)}")
         shelves = tuple(s for s in scenario.shelves if s.name in args.only)
         scenario = replace(scenario, shelves=shelves)
+    if args.shelf_id is not None or args.device_key:
+        scenario = retarget_single_shelf(
+            scenario, shelf_id=args.shelf_id, device_key=args.device_key
+        )
     if args.webcam is not None:
         shelves = tuple(
             replace(s, frames=(), loop=False, webcam=args.webcam)
@@ -164,7 +180,7 @@ def _cmd_emulate(args: argparse.Namespace) -> int:
     if args.reset_outbox:
         shutil.rmtree(scenario.outbox_dir, ignore_errors=True)
 
-    emulator = Emulator(scenario)
+    emulator = Emulator(scenario, credentials=Credentials.from_env())
     stop = threading.Event()
     _stop_on_sigterm(stop)
     try:

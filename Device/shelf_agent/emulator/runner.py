@@ -10,6 +10,7 @@ import httpx
 from shelf_agent.agent import Delivery, ShelfAgent, TickResult, run_heartbeat
 from shelf_agent.camera.base import CameraError, CameraSource, SourceExhausted
 from shelf_agent.camera.folder import FolderSource
+from shelf_agent.config import Credentials
 from shelf_agent.emulator.scenario import EmulatedShelf, Scenario, WebcamSettings
 from shelf_agent.registration import connect
 from shelf_agent.transport.client import BackendClient
@@ -41,6 +42,7 @@ class Emulator:
         transport: Custom httpx transport for every client (tests).
         output: Line printer for the interactive console.
         webcam_factory: Opens a webcam; :class:`WebcamSource` by default.
+        credentials: Backend user every shelf signs in as (bearer token).
     """
 
     def __init__(
@@ -50,6 +52,7 @@ class Emulator:
         transport: httpx.BaseTransport | None = None,
         output: Callable[[str], None] = print,
         webcam_factory: WebcamFactory | None = None,
+        credentials: Credentials | None = None,
     ) -> None:
         self._scenario = scenario
         self._output = output
@@ -66,7 +69,10 @@ class Emulator:
                     shelf.frames, labels=scenario.labels, loop=shelf.loop
                 )
             client = BackendClient(
-                scenario.backend, shelf.identity, transport=transport
+                scenario.backend,
+                shelf.identity,
+                transport=transport,
+                credentials=credentials,
             )
             self._sources[shelf.name] = source
             self._clients[shelf.name] = client

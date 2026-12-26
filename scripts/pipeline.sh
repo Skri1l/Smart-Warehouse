@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The whole shelf pipeline on one Mac or Linux PC:
-# emulator or webcam -> backend (Docker) -> Vision (host) -> PostgreSQL (Docker).
+# emulator or webcam -> backend + Kafka (Docker) -> Vision (host) -> PostgreSQL (Docker).
 # Step-by-step guide: Documentation/PIPELINE_RUN.md
 #
 #   scripts/pipeline.sh start       everything in one go: up, then the webcam on shelf 3
-#   scripts/pipeline.sh start demo  the same with the labelled photos on shelf 2
-#   scripts/pipeline.sh up          start Vision, PostgreSQL and the backend, seed shelves
-#   scripts/pipeline.sh demo        emulator with the labelled Coca-Cola photos (shelf 2)
+#   scripts/pipeline.sh start demo  the same with the labelled photos on shelves 2 and 4
+#   scripts/pipeline.sh up          start Vision, PostgreSQL, Keycloak, Kafka and the backend,
+#                                   seed shelves
+#   scripts/pipeline.sh demo        emulator with the labelled photos (cans: shelf 2, rolls: 4)
 #   scripts/pipeline.sh webcam [N]  webcam N photographs shelf 3 (default: WEBCAM_INDEX,
 #                                   else the first camera that is not black)
 #   scripts/pipeline.sh status      devices, shelf stock and the last recognitions
@@ -19,12 +20,16 @@
 # Before the emulator starts, the shelf it sends to (warehouse, rack, shelf, device),
 # its stock and the Swagger links are printed. Extra arguments of start/demo/webcam
 # go to the emulator, e.g. `demo --auto --interval 10`.
+#
+# Every request is sent as SW_USERNAME / SW_PASSWORD (default: the local admin user).
 
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BACKEND_URL=${BACKEND_URL:-http://127.0.0.1:8080}
 VISION_URL=${VISION_URL:-http://127.0.0.1:8000}
+export SW_USERNAME=${SW_USERNAME:-admin}
+export SW_PASSWORD=${SW_PASSWORD:-admin}
 RUN_DIR="$ROOT/.pipeline"
 DEVICE_PY="$ROOT/Device/.venv/bin/python"
 VISION_PY="$ROOT/Vision/.venv/bin/python"
@@ -114,8 +119,8 @@ cmd_up() {
     start_docker
     [[ -f $ROOT/Backend/.env ]] || cp "$ROOT/Backend/.env.example" "$ROOT/Backend/.env"
     start_vision
-    say "Starting PostgreSQL"
-    compose up -d --wait postgres
+    say "Starting PostgreSQL, Keycloak and Kafka"
+    compose up -d --wait postgres keycloak kafka
     if ! docker ps --format '{{.Names}}' | grep -qx smart-warehouse-backend &&
         ! backend_port_free; then
         die "port 8080 is taken (a running mock-server?); stop it first"
@@ -178,18 +183,21 @@ cmd_mock() {
 
 cmd_status() {
     curl -sf -o /dev/null "$BACKEND_URL/v3/api-docs" || die "backend not reachable at $BACKEND_URL"
-    BACKEND_URL=$BACKEND_URL python3 - <<'PY'
+    BACKEND_URL=$BACKEND_URL PYTHONPATH="$ROOT/scripts" python3 - <<'PY'
 import json, os
 from urllib.request import urlopen
 
+from backend_auth import authorized, sign_in
+
 base = os.environ["BACKEND_URL"]
-get = lambda path: json.load(urlopen(base + path, timeout=10))
+token = sign_in(base)
+get = lambda path: json.load(urlopen(authorized(base + path, token), timeout=10))
 
 print("Devices:")
 for d in get("/devices"):
     print(f"  #{d['id']} {d['deviceKey']:<12} shelf {d['shelfId']}  {d['status']:<8} last seen {d['lastSeenAt']}")
 print("Shelf stock:")
-for shelf in (2, 3):
+for shelf in (2, 3, 4):
     for s in get(f"/shelf-stock/shelf/{shelf}"):
         print(f"  shelf {shelf}: quantity {s.get('quantity')} (stock #{s.get('id')})")
 results = get("/recognition-results")
@@ -225,7 +233,7 @@ case ${1:-} in
         "cmd_$command" "$@"
         ;;
     *)
-        sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
         exit 1
         ;;
 esac
